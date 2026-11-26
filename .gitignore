@@ -1,0 +1,23 @@
+# Gradle
+.gradle/
+build/
+.kotlin/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android Studio / IDEA
+.idea/
+*.iml
+local.properties
+
+# iOS
+iosApp/AuroraHub.xcodeproj/
+iosApp/**/*.xcuserdata/
+iosApp/Pods/
+
+# 系统与本地文件
+.DS_Store
+.trae/
+.uploads/
+
+# 沙箱临时文件
+*.log

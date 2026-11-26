@@ -1,0 +1,45 @@
+# iOS 壳工程描述（XcodeGen 生成 xcodeproj）
+# 用法：
+#   1. brew install xcodegen
+#   2. cd iosApp && xcodegen
+#   3. open AuroraHub.xcodeproj
+#   4. 选择模拟器运行（首次运行前 Xcode 会通过链接路径引用 Gradle 产物；
+#      如提示找不到 framework，先执行：
+#      ./gradlew :composeApp:compileKotlinIosSimulatorArm64）
+name: AuroraHub
+options:
+  bundleIdPrefix: com.aurorahub
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.9"
+targets:
+  AuroraHub:
+    type: application
+    platform: iOS
+    sources:
+      - path: iosApp
+    info:
+      path: iosApp/Info.plist
+      properties:
+        CFBundleDisplayName: 极光盒
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    dependencies:
+      # 模拟器：iosSimulatorArm64 静态框架（链接不嵌入）
+      - framework: ../composeApp/build/bin/iosSimulatorArm64/debugFramework/composeApp.framework
+        embed: false
+        codeSign: false
+        condition:
+          sdks: [iphonesimulator]
+      # 真机：iosArm64 静态框架
+      - framework: ../composeApp/build/bin/iosArm64/debugFramework/composeApp.framework
+        embed: false
+        codeSign: false
+        condition:
+          sdks: [iphoneos]

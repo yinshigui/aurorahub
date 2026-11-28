@@ -19,15 +19,26 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aurorahub.app.core.store.LocalStore
+import com.aurorahub.app.ui.components.ErrorBox
+import org.koin.compose.koinInject
 
 @Composable
 fun MineScreen(onNavigate: (String) -> Unit) {
+    // R11：本地写入失败（含 Wasm localStorage 容量超限）在「我的」页给出可见提示
+    val store: LocalStore = koinInject()
+    val storageWarning by store.storageWarning.collectAsState()
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!storageWarning.isNullOrBlank()) {
+            ErrorBox(message = storageWarning.orEmpty(), compact = true)
+        }
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),

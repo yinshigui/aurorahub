@@ -22,18 +22,15 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,57 +39,45 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.aurorahub.app.core.data.ComicsRepository
-import com.aurorahub.app.core.data.model.ComicChapter
-import com.aurorahub.app.core.data.model.ComicInfo
-import com.aurorahub.app.core.data.model.MediaHistoryItem
-import com.aurorahub.app.core.store.LocalStore
 import com.aurorahub.app.ui.components.CoverImage
+import com.aurorahub.app.ui.components.ErrorBox
 import com.aurorahub.app.ui.components.LoadingBox
 import com.aurorahub.app.ui.components.SectionTitle
+import com.aurorahub.app.ui.feature.common.UiState
+import com.aurorahub.app.ui.feature.common.dataOrNull
+import com.aurorahub.app.ui.feature.common.errorMessage
+import com.aurorahub.app.ui.feature.common.usingFallback
 import com.aurorahub.app.ui.navigation.Routes
-import kotlinx.coroutines.launch
-import org.koin.compose.getKoin
+import org.koin.compose.viewmodel.koinViewModel
 
 // ============================ 漫画库 ============================
 
 @Composable
 fun ComicStoreScreen(onNavigate: (String) -> Unit) {
-    val koin = getKoin()
-    val repo = remember { koin.get<ComicsRepository>() }
-    val sources = remember { koin.get<com.aurorahub.app.core.source.SourceManager>() }
-    val scope = rememberCoroutineScope()
+    val vm: ComicStoreViewModel = koinViewModel()
+    val stateValue by vm.state.collectAsState()
+    val state = stateValue
+    val sourceIndex by vm.sourceIndex.collectAsState()
+    val groupIndex by vm.groupIndex.collectAsState()
+    val query by vm.query.collectAsState()
+    val groups by vm.groupNames.collectAsState()
+    val comics = state.dataOrNull().orEmpty()
 
-    val allSources = remember { sources.enabledSources().filter { it.comic != null } }
-    var sourceIndex by remember { mutableIntStateOf(0) }
-    var groupIndex by remember { mutableIntStateOf(0) }
-    var query by remember { mutableStateOf("") }
-    var comics by remember { mutableStateOf<List<ComicInfo>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-
-    val source = allSources.getOrNull(sourceIndex)
-    val groups = remember(source) { source?.comic?.explores?.map { it.name } ?: emptyList() }
-
-    LaunchedEffect(sourceIndex, groupIndex) {
-        val s = source ?: run { loading = false; return@LaunchedEffect }
-        loading = true
-        comics = repo.explore(s.id, groupIndex)
-        loading = false
-    }
+    LaunchedEffect(Unit) { vm.ensureLoaded() }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("漫画画廊", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
-        if (allSources.size > 1) {
+        if (vm.sourceNames.size > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                allSources.forEachIndexed { i, s ->
+                vm.sourceNames.forEachIndexed { i, name ->
                     Text(
-                        s.name,
+                        name,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (i == sourceIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
-                            .clickable { sourceIndex = i; groupIndex = 0 }
+                            .clickable { vm.selectSource(i) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
@@ -102,19 +87,12 @@ fun ComicStoreScreen(onNavigate: (String) -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = { vm.setQuery(it) },
                 placeholder = { Text("搜索漫画") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
-            Button(onClick = {
-                val s = source ?: return@Button
-                loading = true
-                scope.launch {
-                    comics = if (query.isBlank()) repo.explore(s.id, groupIndex) else repo.search(s.id, query.trim())
-                    loading = false
-                }
-            }) { Text("搜索") }
+            Button(onClick = { vm.search() }) { Text("搜索") }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -125,26 +103,32 @@ fun ComicStoreScreen(onNavigate: (String) -> Unit) {
                     color = if (i == groupIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
-                        .clickable { groupIndex = i }
+                        .clickable { vm.selectGroup(i) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }
         Spacer(Modifier.height(12.dp))
-        if (loading) {
-            LoadingBox()
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(110.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                itemsIndexed(comics) { _, comic ->
-                    Column(Modifier.clickable { onNavigate(Routes.comicDetail(comic.sourceId, comic.id)) }) {
-                        CoverImage(comic.cover, comic.name, Modifier.fillMaxWidth().height(150.dp))
-                        Spacer(Modifier.height(6.dp))
-                        Text(comic.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(comic.author.ifBlank { " " }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        when (state) {
+            is UiState.Loading -> LoadingBox()
+            is UiState.Error, is UiState.Empty -> ErrorBox(message = state.errorMessage(), onRetry = { vm.reload() })
+            is UiState.Success -> {
+                if (state.usingFallback) {
+                    ErrorBox(message = state.message, onRetry = { vm.reload() }, demoData = true, compact = true)
+                    Spacer(Modifier.height(8.dp))
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(110.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    itemsIndexed(comics) { _, comic ->
+                        Column(Modifier.clickable { onNavigate(Routes.comicDetail(comic.sourceId, comic.id)) }) {
+                            CoverImage(comic.cover, comic.name, Modifier.fillMaxWidth().height(150.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Text(comic.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(comic.author.ifBlank { " " }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -156,58 +140,66 @@ fun ComicStoreScreen(onNavigate: (String) -> Unit) {
 
 @Composable
 fun ComicDetailScreen(sourceId: String, comicId: String, onBack: () -> Unit, onNavigate: (String) -> Unit) {
-    val koin = getKoin()
-    val repo = remember { koin.get<ComicsRepository>() }
-    val store = remember { koin.get<LocalStore>() }
+    val vm: ComicDetailViewModel = koinViewModel()
+    val stateValue by vm.state.collectAsState()
+    val state = stateValue
+    val isFavorite by vm.favorite.collectAsState()
 
-    var comic by remember { mutableStateOf<ComicInfo?>(null) }
-    var chapters by remember { mutableStateOf<List<ComicChapter>>(emptyList()) }
+    LaunchedEffect(sourceId, comicId) { vm.ensureLoaded(sourceId, comicId) }
 
-    LaunchedEffect(sourceId, comicId) {
-        val c = repo.detail(sourceId, comicId)
-        comic = c
-        chapters = repo.chapters(sourceId, c)
-        store.addHistory(
-            MediaHistoryItem(
-                MediaHistoryItem.Kind.COMIC, sourceId, c.id, c.name, c.cover,
-                Routes.comicDetail(sourceId, c.id),
-                kotlin.time.Clock.System.now().toEpochMilliseconds(),
-            )
-        )
-    }
-
-    val c = comic
-    if (c == null) { LoadingBox(); return }
-
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("< 返回", Modifier.clickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
-            Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CoverImage(c.cover, c.name, Modifier.size(width = 110.dp, height = 150.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(c.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("作者：${c.author.ifBlank { "佚名" }}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("共 ${chapters.size} 话", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(4.dp))
-                        Button(onClick = { onNavigate(Routes.comicReader(sourceId, c.id, 0)) }) { Text("开始阅读") }
+    when (state) {
+        is UiState.Loading -> LoadingBox()
+        is UiState.Error, is UiState.Empty -> ErrorBox(message = state.errorMessage(), onRetry = { vm.reload(sourceId, comicId) })
+        is UiState.Success -> {
+            val detail = state.data
+            val c = detail.comic
+            val chapters = detail.chapters
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("< 返回", Modifier.clickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (isFavorite) "★ 已收藏" else "☆ 收藏",
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { vm.toggleFavorite() },
+                    )
+                }
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                    item {
+                        if (state.usingFallback || detail.chaptersFallback) {
+                            ErrorBox(
+                                message = state.message.ifBlank { detail.chaptersMessage },
+                                onRetry = { vm.reload(sourceId, comicId) },
+                                demoData = true,
+                                compact = true,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            CoverImage(c.cover, c.name, Modifier.size(width = 110.dp, height = 150.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(c.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text("作者：${c.author.ifBlank { "佚名" }}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("共 ${chapters.size} 话", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(4.dp))
+                                Button(onClick = { onNavigate(Routes.comicReader(sourceId, c.id, 0)) }) { Text("开始阅读") }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(c.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        SectionTitle("章节")
+                    }
+                    items(chapters) { ch ->
+                        Text(
+                            "${ch.index + 1}. ${ch.title}",
+                            Modifier.fillMaxWidth().clickable { onNavigate(Routes.comicReader(sourceId, c.id, ch.index)) }.padding(vertical = 10.dp),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Text(c.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                SectionTitle("章节")
-            }
-            items(chapters) { ch ->
-                Text(
-                    "${ch.index + 1}. ${ch.title}",
-                    Modifier.fillMaxWidth().clickable { onNavigate(Routes.comicReader(sourceId, c.id, ch.index)) }.padding(vertical = 10.dp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -217,72 +209,71 @@ fun ComicDetailScreen(sourceId: String, comicId: String, onBack: () -> Unit, onN
 
 @Composable
 fun ComicReaderScreen(sourceId: String, comicId: String, chapterIndex: Int, onBack: () -> Unit) {
-    val koin = getKoin()
-    val repo = remember { koin.get<ComicsRepository>() }
-    val store = remember { koin.get<LocalStore>() }
-
-    var comic by remember { mutableStateOf<ComicInfo?>(null) }
-    var chapter by remember { mutableStateOf<ComicChapter?>(null) }
-    var pages by remember { mutableStateOf<List<String>>(emptyList()) }
+    val vm: ComicReaderViewModel = koinViewModel()
+    val stateValue by vm.state.collectAsState()
+    val state = stateValue
+    // 翻页/滚动模式属于纯 UI 状态，按 M3 取舍保留在 Composable
     var vertical by remember { mutableStateOf(true) }
-    var loading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(sourceId, comicId, chapterIndex) {
-        val c = repo.detail(sourceId, comicId)
-        comic = c
-        val chs = repo.chapters(sourceId, c)
-        val ch = chs.getOrNull(chapterIndex) ?: chs.firstOrNull()
-        chapter = ch
-        if (ch != null) {
-            pages = repo.pages(sourceId, c, ch)
-            store.setProgress("comic:$sourceId:${c.id}", chapterIndex)
-        }
-        loading = false
-    }
+    LaunchedEffect(sourceId, comicId, chapterIndex) { vm.ensureLoaded(sourceId, comicId, chapterIndex) }
 
-    val c = comic
-    if (loading || c == null) { LoadingBox("加载漫画页…"); return }
-
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("<", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 8.dp))
-            Text("${c.name} · ${chapter?.title ?: ""}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (vertical) "切换翻页" else "切换滚动",
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { vertical = !vertical }.padding(horizontal = 8.dp),
-            )
-        }
-        Box(Modifier.weight(1f)) {
-            if (pages.isEmpty()) {
-                LoadingBox("解析页面图源…")
-            } else if (vertical) {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(pages.size) { i ->
-                        AsyncImage(
-                            model = pages[i],
-                            contentDescription = "第${i + 1}页",
-                            contentScale = ContentScale.FillWidth,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+    when (state) {
+        is UiState.Loading -> LoadingBox("加载漫画页…")
+        is UiState.Error, is UiState.Empty -> ErrorBox(
+            message = state.errorMessage(),
+            onRetry = { vm.reload(sourceId, comicId, chapterIndex) },
+        )
+        is UiState.Success -> {
+            val data = state.data
+            val pages = data.pages
+            val chapterTitle = data.chapters.getOrNull(data.chapterIndex)?.title.orEmpty()
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("<", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 8.dp))
+                    Text("${data.comic.name} · $chapterTitle", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (vertical) "切换翻页" else "切换滚动",
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { vertical = !vertical }.padding(horizontal = 8.dp),
+                    )
+                }
+                if (state.usingFallback || data.pagesFallback) {
+                    ErrorBox(
+                        message = state.message.ifBlank { data.pagesMessage },
+                        onRetry = { vm.reload(sourceId, comicId, data.chapterIndex) },
+                        demoData = true,
+                        compact = true,
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    if (pages.isEmpty()) {
+                        LoadingBox("解析页面图源…")
+                    } else if (vertical) {
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            items(pages.size) { i ->
+                                AsyncImage(
+                                    model = pages[i],
+                                    contentDescription = "第${i + 1}页",
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    } else {
+                        val pagerState = rememberPagerState(pageCount = { pages.size })
+                        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { i ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                AsyncImage(
+                                    model = pages[i],
+                                    contentDescription = "第${i + 1}页",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                Text("${i + 1} / ${pages.size}", Modifier.align(Alignment.BottomCenter).padding(10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
-            } else {
-                val pagerState = rememberPagerState(pageCount = { pages.size })
-                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { i ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        AsyncImage(
-                            model = pages[i],
-                            contentDescription = "第${i + 1}页",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Text("${i + 1} / ${pages.size}", Modifier.align(Alignment.BottomCenter).padding(10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            if (pages.isEmpty() && !loading) {
-                CircularProgressIndicator()
             }
         }
     }

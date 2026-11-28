@@ -9,6 +9,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+/**
+ * 从 desktopTest 迁移到 commonTest：同一份规则引擎/URL 测试现在在 JVM 执行，
+ * 并会随 WasmJs 目标一起编译，保证测试代码本身跨端可用。
+ */
 class RuleEngineTest {
 
     private val engine = RuleEngine(Http())
@@ -56,7 +60,6 @@ class RuleEngineTest {
 
     @Test
     fun evalStringRegexReplace() {
-        // ##pattern##replacement## —— 去除中文引号
         val html = """<div class="quote"><span class="text">“世界自有其理”</span></div>"""
         val ctx = RuleEngine.Ctx(html = html, baseUrl = "http://q.test")
         val v = engine.evalString("class.quote@tag.span@text##[“”]####", ctx)
@@ -114,10 +117,8 @@ class RuleEngineTest {
             </div>
         """.trimIndent()
         val ctx = RuleEngine.Ctx(html = html, baseUrl = "http://site.test/")
-        // css: 全选 + 最终操作逐节点求值
         val titles = engine.evalStrings("css:div.list h3 a@attr.title", ctx)
         assertEquals(listOf("第一本书", "第二本书"), titles)
-        // 链式规则默认取第一个匹配
         val first = engine.evalString("class.list@tag.h3@tag.a@attr.title", ctx)
         assertEquals("第一本书", first)
     }

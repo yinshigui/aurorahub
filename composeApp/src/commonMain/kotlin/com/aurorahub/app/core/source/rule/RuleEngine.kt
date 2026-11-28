@@ -1,5 +1,6 @@
 package com.aurorahub.app.core.source.rule
 
+import com.aurorahub.app.core.log.Log
 import com.aurorahub.app.core.network.Http
 import com.aurorahub.app.core.network.UrlResolver
 import com.aurorahub.app.core.network.decodeBytes
@@ -29,6 +30,18 @@ class RuleEngine(private val http: Http) {
 
     companion object {
         val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        /** 源规则中的正则长度上限；超限直接拒绝，避免构造超长回溯表达式。 */
+        const val MAX_REGEX_LENGTH: Int = 500
+
+        /** 参与正则求值的文本长度上限；超出后截断并记录日志，避免超长输入放大回溯开销。 */
+        const val MAX_INPUT_LENGTH: Int = 20_000
+
+        /** 正则分组数量上限，额外的粗粒度 ReDoS 启发式。 */
+        const val MAX_GROUP_COUNT: Int = 20
+
+        /** 页码偏移模板固定正则，编译一次复用。 */
+        private val PAGE_OFFSET_REGEX = Regex("\\{\\{page\\*(\\d+)\\}\\}")
     }
 
     /** 抓取并构造上下文（自动识别 JSON / HTML） */
@@ -41,7 +54,9 @@ class RuleEngine(private val http: Http) {
     fun ctxFrom(text: String, url: String): Ctx {
         val trimmed = text.trimStart()
         return if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-            val jsonEl = runCatching { json.parseToJsonElement(trimmed) }.getOrNull()
+            val jsonEl = runCatching { json.parseToJsonElement(trimmed) }
+                .onFailure { Log.w("JSON 解析失败，回退 HTML 上下文 url=$url", it) }
+                .getOrNull()
             if (jsonEl != null) Ctx(json = jsonEl, baseUrl = url)
             else Ctx(html = text, baseUrl = url)
         } else {
@@ -53,38 +68,134 @@ class RuleEngine(private val http: Http) {
 
     fun evalString(rule: String?, ctx: Ctx, vars: Map<String, String> = emptyMap()): String {
         if (rule.isNullOrBlank()) return ""
-        // || 备选
-        for (alt in rule.split("||")) {
+        // || 备选；分隔符只识别正则段之前的，正则里的 || 不会被误拆
+        for (alt in splitTopLevel(rule, "||")) {
             val v = evalJoined(alt.trim(), ctx, vars)
             if (v.isNotBlank()) return v
         }
         return ""
     }
 
+    /**
+     * 在正则段之外切分分隔符。
+     *
+     * 旧实现直接 `rule.split("||")` / `split("&&")`，当 `##正则##` 内含 `||`/`&&`
+     * （正则 alternation 的常见写法）时会把一条规则拆成多条，导致求值错乱。
+     * 这里只切第一个 `##` 之前的分隔符，正则段整体保持原样。
+     */
+    private fun splitTopLevel(rule: String, delimiter: String): List<String> {
+        val regexAt = rule.indexOf("##")
+        val parts = mutableListOf<String>()
+        var from = 0
+        var at = rule.indexOf(delimiter, from)
+        while (at >= 0 && (regexAt < 0 || at < regexAt)) {
+            parts += rule.substring(from, at)
+            from = at + delimiter.length
+            at = rule.indexOf(delimiter, from)
+        }
+        parts += rule.substring(from)
+        return parts
+    }
+
     /** && 拼接 */
     private fun evalJoined(rule: String, ctx: Ctx, vars: Map<String, String>): String {
-        if (!rule.contains("&&")) return evalWithRegex(rule, ctx, vars)
-        return rule.split("&&")
-            .mapNotNull { evalWithRegex(it.trim(), ctx, vars).takeIf { s -> s.isNotBlank() } }
+        val parts = splitTopLevel(rule, "&&")
+        if (parts.size == 1) return evalWithRegex(rule, ctx, vars)
+        return parts.mapNotNull { evalWithRegex(it.trim(), ctx, vars).takeIf { s -> s.isNotBlank() } }
             .joinToString("\n")
     }
 
+    /**
+     * 正则规则求值。
+     *
+     * 两种形式（M2/R05 修复）：
+     * 1. `body##pattern`              提取首个匹配（有捕获组取组 1）；pattern 本身可含 `##`；
+     * 2. `body##pattern##replacement##` 替换；末位 `##` 是终止符，pattern 与 replacement
+     *    的分界线取「从右向左最后一个 ##」，因此 pattern 内含 `##` 也不会错位。
+     *
+     * 旧实现从左侧 `indexOf("##")` 连切两次，正则内含 `##` 时 pattern/replacement 会互换，
+     * 这里改为「首分隔符定 body + 末分隔符定 pattern/replacement」的稳健解析。
+     *
+     * ReDoS 防护策略（commonMain 无正则超时 API）：
+     * - 正则长度 ≤ [MAX_REGEX_LENGTH]，分组数 ≤ [MAX_GROUP_COUNT]；
+     * - 拒绝「分组内含量词、分组外紧跟量词」的嵌套量词启发式（如 `(a+)+`、`(.*)*`）；
+     * - 参与正则的文本截断到 [MAX_INPUT_LENGTH]；
+     * - 编译失败沿用 M1 的 Log.w，不静默吞异常。
+     */
     private fun evalWithRegex(rule: String, ctx: Ctx, vars: Map<String, String>): String {
         val idx = rule.indexOf("##")
         if (idx < 0) return evalBody(rule, ctx, vars)
+
         val body = rule.substring(0, idx)
         val rest = rule.substring(idx + 2)
-        val base = evalBody(body, ctx, vars)
-        // 形式1: pattern##   形式2: pattern##replacement##
-        val first = rest.indexOf("##")
-        if (first < 0) {
-            // 提取首个匹配
-            val m = Regex(rest).find(base) ?: return ""
-            return m.groupValues.getOrElse(1) { m.value }
+        var base = evalBody(body, ctx, vars)
+        if (base.length > MAX_INPUT_LENGTH) {
+            Log.w("正则输入过长，已截断至 $MAX_INPUT_LENGTH 字符 rule=$rule")
+            base = base.substring(0, MAX_INPUT_LENGTH)
         }
-        val pattern = rest.substring(0, first)
-        val replacement = rest.substring(first + 2).removeSuffix("##")
-        return base.replace(Regex(pattern), replacement)
+
+        // 替换形式必须以 ## 结尾；从右向左定位分隔符，正则内的 ## 不影响解析
+        if (rest.endsWith("##")) {
+            val withoutTail = rest.removeSuffix("##")
+            val separator = withoutTail.lastIndexOf("##")
+            if (separator >= 0) {
+                val pattern = withoutTail.substring(0, separator)
+                val replacement = withoutTail.substring(separator + 2)
+                val regex = compileSafeRegex(pattern, rule, "正则替换规则编译失败 rule=$rule")
+                    ?: return ""
+                return base.replace(regex, replacement)
+            }
+        }
+
+        // 提取形式：rest 整体是正则（其中可含 ##）
+        val regex = compileSafeRegex(rest, rule, "正则规则编译失败 rule=$rule") ?: return ""
+        val match = regex.find(base) ?: return ""
+        return match.groupValues.getOrElse(1) { match.value }
+    }
+
+    /** 编译来自不可信源规则的正则；危险模式与超长规则直接拒绝并记录日志。 */
+    private fun compileSafeRegex(pattern: String, rule: String, compileFailureMessage: String): Regex? {
+        if (pattern.isBlank()) return null
+        if (pattern.length > MAX_REGEX_LENGTH) {
+            Log.w("正则规则过长被拒绝（潜在 ReDoS） length=${pattern.length} rule=$rule")
+            return null
+        }
+        if (pattern.count { it == '(' } > MAX_GROUP_COUNT || hasDangerousQuantifier(pattern)) {
+            Log.w("正则含嵌套量词或过多分组，被拒绝（潜在 ReDoS） rule=$rule")
+            return null
+        }
+        // 源规则中的正则不可信，IllegalArgumentException 需留痕而非静默返回空（M1 日志链保留）
+        return runCatching { Regex(pattern) }
+            .onFailure { Log.w(compileFailureMessage, it) }
+            .getOrNull()
+    }
+
+    /**
+     * 危险模式启发式：若某个 `)` 后紧跟 `+`/`*`/`{`，且其匹配的 `(` 内已经出现量词，
+     * 则视为嵌套量词。可拦截 `(a+)+`、`(.*)*`、`((a|b)+)*` 等典型指数回溯模式。
+     */
+    private fun hasDangerousQuantifier(pattern: String): Boolean {
+        for (i in pattern.indices) {
+            if (pattern[i] != ')') continue
+            val next = pattern.getOrNull(i + 1) ?: continue
+            if (next != '+' && next != '*' && next != '{') continue
+
+            var depth = 0
+            for (j in i - 1 downTo 0) {
+                when (pattern[j]) {
+                    ')' -> depth++
+                    '(' -> {
+                        if (depth == 0) {
+                            val inner = pattern.substring(j + 1, i)
+                            if (inner.any { c -> c == '+' || c == '*' || c == '}' }) return true
+                            break
+                        }
+                        depth--
+                    }
+                }
+            }
+        }
+        return false
     }
 
     private fun evalBody(rule: String, ctx: Ctx, vars: Map<String, String>): String {
@@ -167,7 +278,7 @@ class RuleEngine(private val http: Http) {
     /** 将规则求值为若干节点上下文（用于列表项遍历） */
     fun evalNodes(rule: String?, ctx: Ctx): List<Ctx> {
         if (rule.isNullOrBlank()) return emptyList()
-        for (alt in rule.split("||")) {
+        for (alt in splitTopLevel(rule, "||")) {
             val nodes = evalNodesPlain(alt.trim(), ctx)
             if (nodes.isNotEmpty()) return nodes
         }
@@ -201,7 +312,7 @@ class RuleEngine(private val http: Http) {
     /** 规则求值为字符串列表（正文段落 / 页图地址等） */
     fun evalStrings(rule: String?, ctx: Ctx, vars: Map<String, String> = emptyMap()): List<String> {
         if (rule.isNullOrBlank()) return emptyList()
-        for (alt in rule.split("||")) {
+        for (alt in splitTopLevel(rule, "||")) {
             val list = evalStringsAlt(alt.trim(), ctx, vars)
             if (list.isNotEmpty()) return list
         }
@@ -243,7 +354,7 @@ class RuleEngine(private val http: Http) {
         var url = template
         for ((k, v) in vars) url = url.replace("{{$k}}", v)
         // {{page*N}} 形式
-        url = url.replace(Regex("\\{\\{page\\*(\\d+)\\}\\}")) { m ->
+        url = url.replace(PAGE_OFFSET_REGEX) { m ->
             val n = m.groupValues[1].toIntOrNull() ?: 0
             (((vars["page"]?.toIntOrNull() ?: 1) - 1) * n).toString()
         }

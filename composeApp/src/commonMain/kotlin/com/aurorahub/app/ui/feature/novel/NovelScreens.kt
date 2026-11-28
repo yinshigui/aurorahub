@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -32,10 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,62 +44,45 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalDensity
-import com.aurorahub.app.core.data.BuiltinData
-import com.aurorahub.app.core.data.NovelRepository
 import com.aurorahub.app.core.data.model.BookInfo
 import com.aurorahub.app.core.data.model.ChapterInfo
-import com.aurorahub.app.core.data.model.MediaHistoryItem
 import com.aurorahub.app.core.data.model.NovelChapterContent
 import com.aurorahub.app.core.data.model.ReaderSettings
-import com.aurorahub.app.core.store.LocalStore
 import com.aurorahub.app.ui.components.ChipRow
 import com.aurorahub.app.ui.components.CoverImage
+import com.aurorahub.app.ui.components.ErrorBox
 import com.aurorahub.app.ui.components.LoadingBox
 import com.aurorahub.app.ui.components.SectionTitle
+import com.aurorahub.app.ui.feature.common.UiState
+import com.aurorahub.app.ui.feature.common.dataOrNull
+import com.aurorahub.app.ui.feature.common.errorMessage
+import com.aurorahub.app.ui.feature.common.usingFallback
 import com.aurorahub.app.ui.navigation.Routes
-import kotlinx.coroutines.launch
-import org.koin.compose.getKoin
+import org.koin.compose.viewmodel.koinViewModel
 
 // ============================ 书城 ============================
 
 @Composable
 fun NovelStoreScreen(onNavigate: (String) -> Unit) {
-    val koin = getKoin()
-    val repo = remember { koin.get<NovelRepository>() }
-    val sources = remember { koin.get<com.aurorahub.app.core.source.SourceManager>() }
-    val scope = rememberCoroutineScope()
+    // M3/R07：业务编排下沉到 ViewModel，UI 只消费 UiState
+    val vm: NovelStoreViewModel = koinViewModel()
+    val viewState by vm.viewState.collectAsState()
+    val query by vm.query.collectAsState()
+    val sourceIndex by vm.sourceIndex.collectAsState()
+    val groupIndex by vm.groupIndex.collectAsState()
+    val groups by vm.groupNames.collectAsState()
+    val state = viewState.state
+    val books = state.dataOrNull().orEmpty()
 
-    val allSources = remember { sources.enabledSources().filter { it.novel != null } }
-    var sourceIndex by remember { mutableIntStateOf(0) }
-    var groupIndex by remember { mutableIntStateOf(0) }
-    var query by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    var books by remember { mutableStateOf<List<BookInfo>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-
-    val source = allSources.getOrNull(sourceIndex)
-    val groups = remember(source) { source?.novel?.explores?.map { it.name } ?: emptyList() }
-
-    fun load() {
-        val s = source ?: run { loading = false; return }
-        loading = true
-        scope.launch {
-            books = repo.explore(s.id, groupIndex)
-            loading = false
-        }
-    }
-    LaunchedEffect(sourceIndex, groupIndex) { load() }
+    LaunchedEffect(Unit) { vm.ensureLoaded() }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("小说书城", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
-        if (allSources.size > 1) {
-            ChipRow(items = allSources.map { it.name }, selectedIndex = sourceIndex, onSelect = {
-                sourceIndex = it; groupIndex = 0
-            })
+        if (vm.sourceNames.size > 1) {
+            ChipRow(items = vm.sourceNames, selectedIndex = sourceIndex, onSelect = { vm.selectSource(it) })
             Spacer(Modifier.height(8.dp))
         }
         if (groups.isNotEmpty()) {
@@ -115,7 +95,7 @@ fun NovelStoreScreen(onNavigate: (String) -> Unit) {
                         color = if (i == groupIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .background(chipColor, RoundedCornerShape(20.dp))
-                            .clickable { groupIndex = i }
+                            .clickable { vm.selectGroup(i) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
@@ -125,27 +105,59 @@ fun NovelStoreScreen(onNavigate: (String) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = { vm.setQuery(it) },
                 placeholder = { Text("搜索书名 / 作者") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
-            Button(onClick = {
-                if (query.isBlank()) { load(); return@Button }
-                val s = source ?: return@Button
-                searching = true
-                scope.launch {
-                    books = repo.search(s.id, query.trim())
-                    searching = false
-                }
-            }) { Text("搜索") }
+            Button(onClick = { vm.search() }) { Text("搜索") }
         }
         Spacer(Modifier.height(12.dp))
-        when {
-            loading || searching -> LoadingBox()
-            books.isEmpty() -> Text("暂无内容", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                itemsIndexed(books) { _, book -> NovelCard(book) { onNavigate(Routes.novelDetail(book.sourceId, book.id)) } }
+        when (state) {
+            is UiState.Loading -> LoadingBox()
+            is UiState.Error -> ErrorBox(message = state.errorMessage(), onRetry = { vm.reload() })
+            is UiState.Empty -> Text(
+                state.errorMessage(),
+                Modifier.fillMaxWidth().padding(24.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            is UiState.Success -> {
+                // M2 的错误可见化在 ViewModel 化后继续工作
+                if (state.usingFallback) {
+                    ErrorBox(
+                        message = state.message,
+                        onRetry = { vm.reload() },
+                        demoData = true,
+                        compact = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (books.isEmpty()) {
+                    Text("暂无内容", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(books) { _, book ->
+                            NovelCard(book) { onNavigate(Routes.novelDetail(book.sourceId, book.id)) }
+                        }
+                        // R08：触底追加后续分组；没有更多时明确提示
+                        item {
+                            when {
+                                viewState.hasMore && !viewState.loadingMore -> {
+                                    LaunchedEffect(books.size) { vm.loadMore() }
+                                    Text("加载中…", Modifier.fillMaxWidth().padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                viewState.loadingMore -> Text(
+                                    "加载中…", Modifier.fillMaxWidth().padding(12.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                else -> Text(
+                                    "没有更多了", Modifier.fillMaxWidth().padding(12.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -178,64 +190,75 @@ private fun NovelCard(book: BookInfo, onClick: () -> Unit) {
 
 @Composable
 fun NovelDetailScreen(sourceId: String, bookId: String, onBack: () -> Unit, onNavigate: (String) -> Unit) {
-    val koin = getKoin()
-    val repo = remember { koin.get<NovelRepository>() }
-    val store = remember { koin.get<LocalStore>() }
-    val scope = rememberCoroutineScope()
+    val vm: NovelDetailViewModel = koinViewModel()
+    val stateValue by vm.uiState.collectAsState()
+    val state = stateValue
+    val isFavorite by vm.favorite.collectAsState()
 
-    var book by remember { mutableStateOf<BookInfo?>(null) }
-    var toc by remember { mutableStateOf<List<ChapterInfo>>(emptyList()) }
+    LaunchedEffect(sourceId, bookId) { vm.ensureLoaded(sourceId, bookId) }
 
-    LaunchedEffect(sourceId, bookId) {
-        val b = repo.detail(sourceId, bookId)
-        book = b
-        toc = repo.toc(sourceId, b)
-        store.addHistory(
-            MediaHistoryItem(
-                MediaHistoryItem.Kind.NOVEL, sourceId, b.id, b.name, b.cover,
-                Routes.novelDetail(sourceId, b.id),
-                kotlin.time.Clock.System.now().toEpochMilliseconds(),
-            )
+    when (state) {
+        is UiState.Loading -> LoadingBox()
+        is UiState.Error, is UiState.Empty -> ErrorBox(
+            message = state.errorMessage(),
+            onRetry = { vm.load(sourceId, bookId) },
         )
-    }
-
-    val b = book
-    if (b == null) { LoadingBox(); return }
-
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("< 返回", Modifier.clickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
-            Text(b.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CoverImage(b.cover, b.name, Modifier.size(width = 110.dp, height = 150.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(b.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("作者：${b.author.ifBlank { "佚名" }}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (b.status.isNotBlank()) Text("状态：${b.status}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("共 ${toc.size} 章", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(4.dp))
-                        Button(onClick = {
-                            val idx = store.getProgress("novel:$sourceId:${b.id}") ?: 0
-                            onNavigate(Routes.novelReader(sourceId, b.id, idx.coerceIn(0, (toc.size - 1).coerceAtLeast(0))))
-                        }) { Text("开始阅读") }
+        is UiState.Success -> {
+            val detail = state.data
+            val b = detail.book
+            val toc = detail.toc
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("< 返回", Modifier.clickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Text(b.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.weight(1f))
+                    // R08：收藏状态由 ViewModel 从 LocalStore StateFlow 映射
+                    Text(
+                        if (isFavorite) "★ 已收藏" else "☆ 收藏",
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { vm.toggleFavorite() },
+                    )
+                }
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                    item {
+                        if (state.usingFallback || detail.tocFallback) {
+                            ErrorBox(
+                                message = state.message.ifBlank { detail.tocMessage },
+                                onRetry = { vm.load(sourceId, bookId) },
+                                demoData = true,
+                                compact = true,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            CoverImage(b.cover, b.name, Modifier.size(width = 110.dp, height = 150.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(b.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text("作者：${b.author.ifBlank { "佚名" }}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (b.status.isNotBlank()) Text("状态：${b.status}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("共 ${toc.size} 章", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(4.dp))
+                                Button(onClick = {
+                                    val idx = vm.readingChapter(sourceId, b.id)
+                                    onNavigate(Routes.novelReader(sourceId, b.id, idx.coerceIn(0, (toc.size - 1).coerceAtLeast(0))))
+                                }) { Text("开始阅读") }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(b.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        SectionTitle("目录（${toc.size} 章）")
+                    }
+                    itemsIndexed(items = toc, key = { i, ch -> "$i|${ch.url}" }) { i, ch ->
+                        Text(
+                            "${i + 1}. ${ch.title}",
+                            Modifier.fillMaxWidth().clickable { onNavigate(Routes.novelReader(sourceId, b.id, ch.index)) }.padding(vertical = 10.dp),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Text(b.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                SectionTitle("目录（${toc.size} 章）")
-            }
-            itemsIndexed(toc) { i, ch ->
-                Text(
-                    "${i + 1}. ${ch.title}",
-                    Modifier.fillMaxWidth().clickable { onNavigate(Routes.novelReader(sourceId, b.id, ch.index)) }.padding(vertical = 10.dp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
             }
         }
     }
@@ -252,37 +275,16 @@ private val readerThemes = listOf(
 
 @Composable
 fun NovelReaderScreen(sourceId: String, bookId: String, chapterIndex: Int, onBack: () -> Unit) {
-    val koin = getKoin()
-    val repo = remember { koin.get<NovelRepository>() }
-    val store = remember { koin.get<LocalStore>() }
-    val settings by store.readerSettings.collectAsState()
-    val scope = rememberCoroutineScope()
-
-    var book by remember { mutableStateOf<BookInfo?>(null) }
-    var toc by remember { mutableStateOf<List<ChapterInfo>>(emptyList()) }
-    var content by remember { mutableStateOf<NovelChapterContent?>(null) }
-    var chapterIdx by remember { mutableIntStateOf(chapterIndex) }
+    val vm: NovelReaderViewModel = koinViewModel()
+    val viewState by vm.viewState.collectAsState()
+    val settings by vm.settings.collectAsState()
+    // R08：目录与设置是两个独立面板，不能再共用 showSettings
+    var showToc by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(true) }
+    val state = viewState.state
+    val data = state.dataOrNull()
 
-    fun loadChapter(idx: Int) {
-        val b = book ?: return
-        val ch = toc.getOrNull(idx) ?: return
-        loading = true
-        chapterIdx = idx
-        scope.launch {
-            content = repo.content(sourceId, b, ch)
-            store.setProgress("novel:$sourceId:${b.id}", idx)
-            loading = false
-        }
-    }
-
-    LaunchedEffect(sourceId, bookId) {
-        val b = repo.detail(sourceId, bookId)
-        book = b
-        toc = repo.toc(sourceId, b)
-        loadChapter(chapterIdx.coerceIn(0, (toc.size - 1).coerceAtLeast(0)))
-    }
+    LaunchedEffect(sourceId, bookId) { vm.ensureLoaded(sourceId, bookId, chapterIndex) }
 
     val bg = readerThemes[settings.themeIndex.coerceIn(0, readerThemes.lastIndex)].first
     val fg = readerThemes[settings.themeIndex.coerceIn(0, readerThemes.lastIndex)].second
@@ -291,37 +293,65 @@ fun NovelReaderScreen(sourceId: String, bookId: String, chapterIndex: Int, onBac
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("<", style = MaterialTheme.typography.titleLarge, color = fg, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 8.dp))
             Text(
-                content?.title ?: toc.getOrNull(chapterIdx)?.title ?: "加载中",
+                data?.content?.title ?: data?.toc?.getOrNull(data.chapterIndex)?.title ?: "加载中",
                 style = MaterialTheme.typography.bodyMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Text("目录", color = fg, modifier = Modifier.clickable { showSettings = !showSettings })
+            Text("目录", color = fg, modifier = Modifier.clickable {
+                if (data != null) showToc = !showToc
+            })
             Spacer(Modifier.width(12.dp))
-            Text("设置", color = fg, modifier = Modifier.clickable { showSettings = !showSettings })
+            Text("设置", color = fg, modifier = Modifier.clickable {
+                showSettings = !showSettings
+                if (showSettings) showToc = false
+            })
+        }
+        if (showToc && data != null) {
+            ReaderTocPanel(data.toc, data.chapterIndex, fg, bg, onPick = { idx ->
+                showToc = false
+                vm.selectChapter(idx)
+            })
         }
         if (showSettings) {
-            ReaderSettingsPanel(settings, fg, bg) { newSettings -> store.updateReaderSettings { newSettings } }
+            ReaderSettingsPanel(settings, fg, bg) { newSettings -> vm.updateSettings(newSettings) }
         }
         Box(Modifier.weight(1f)) {
-            val c = content
             when {
-                loading || c == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = fg) }
-                settings.verticalMode -> VerticalReader(c, settings, fg, bg)
-                else -> PagedReader(c, settings, fg, bg)
+                state is UiState.Error || state is UiState.Empty -> ErrorBox(
+                    message = state.errorMessage(),
+                    onRetry = { vm.retry(sourceId, bookId, chapterIndex) },
+                )
+                data == null || viewState.switchingChapter -> Box(
+                    Modifier.fillMaxSize(), contentAlignment = Alignment.Center,
+                ) { CircularProgressIndicator(color = fg) }
+                else -> {
+                    if (data.contentFallback) {
+                        ErrorBox(
+                            message = data.contentMessage,
+                            onRetry = { vm.retry(sourceId, bookId, data.chapterIndex) },
+                            demoData = true,
+                            compact = true,
+                        )
+                    }
+                    if (settings.verticalMode) VerticalReader(data.content, settings, fg, bg)
+                    else PagedReader(data.content, settings, fg, bg)
+                }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().background(bg).padding(horizontal = 24.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedButton(onClick = {
-                if (chapterIdx > 0) loadChapter(chapterIdx - 1)
-            }) { Text("上一章", color = fg) }
-            Text("${chapterIdx + 1} / ${toc.size}", color = fg, style = MaterialTheme.typography.labelMedium)
-            OutlinedButton(onClick = {
-                if (chapterIdx < toc.size - 1) loadChapter(chapterIdx + 1)
-            }) { Text("下一章", color = fg) }
+        if (data != null) {
+            Row(
+                Modifier.fillMaxWidth().background(bg).padding(horizontal = 24.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(onClick = {
+                    if (data.chapterIndex > 0) vm.selectChapter(data.chapterIndex - 1)
+                }) { Text("上一章", color = fg) }
+                Text("${data.chapterIndex + 1} / ${data.toc.size}", color = fg, style = MaterialTheme.typography.labelMedium)
+                OutlinedButton(onClick = {
+                    if (data.chapterIndex < data.toc.size - 1) vm.selectChapter(data.chapterIndex + 1)
+                }) { Text("下一章", color = fg) }
+            }
         }
     }
 }
@@ -394,6 +424,44 @@ private fun PagedReader(c: NovelChapterContent, settings: ReaderSettings, fg: Co
             Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
             color = fg.copy(alpha = 0.6f), fontSize = 12.sp,
         )
+    }
+}
+
+/** R08：章节目录面板——当前章高亮，点击直接跳章 */
+@Composable
+private fun ReaderTocPanel(
+    chapters: List<ChapterInfo>,
+    currentIndex: Int,
+    fg: Color,
+    bg: Color,
+    onPick: (Int) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().height(260.dp).background(bg.copy(alpha = 0.98f)).padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text("章节目录（${chapters.size} 章）", color = fg, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            itemsIndexed(chapters) { i, ch ->
+                val selected = i == currentIndex
+                Text(
+                    "${i + 1}. ${ch.title}",
+                    color = if (selected) MaterialTheme.colorScheme.primary else fg,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                            RoundedCornerShape(6.dp),
+                        )
+                        .clickable { onPick(i) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+            }
+        }
     }
 }
 

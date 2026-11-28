@@ -38,6 +38,7 @@ object BuiltinSources {
         id = "builtin_novel_quotes",
         name = "金句书阁 · HTML",
         baseUrl = "http://quotes.toscrape.com",
+        complianceNote = "演示用途：toScrape 教学站点，仅用于规则解析演示，请勿用于商业内容分发",
         novel = NovelSource(
             explores = listOf(
                 ExploreGroup("名家名言", "http://quotes.toscrape.com/", quotesRules),
@@ -76,6 +77,7 @@ object BuiltinSources {
         id = "builtin_novel_dummyjson",
         name = "JSON书苑 · API",
         baseUrl = "https://dummyjson.com",
+        complianceNote = "演示用途：公开测试 API，数据版权归原作者所有",
         novel = NovelSource(
             explores = listOf(
                 ExploreGroup("语录精选", "https://dummyjson.com/quotes?limit=24", dummyRules),
@@ -107,6 +109,7 @@ object BuiltinSources {
         id = "builtin_comic_books",
         name = "书封画廊 · 漫画",
         baseUrl = "http://books.toscrape.com",
+        complianceNote = "演示用途：toScrape 教学站点，封面仅作占位图演示",
         comic = ComicSource(
             explores = listOf(
                 ExploreGroup("全部图书", "http://books.toscrape.com/", comicRules),
@@ -158,6 +161,7 @@ object BuiltinSources {
         id = "builtin_video_gtv",
         name = "示例影库",
         baseUrl = "https://commondatastorage.googleapis.com",
+        complianceNote = "演示用途：Google 公共示例视频，版权归各出品方所有",
         video = VideoSource(
             explores = listOf(
                 ExploreGroup("全部影片", "data:application/json,$videoJson", videoRules),
@@ -199,6 +203,7 @@ object BuiltinSources {
         id = "builtin_live_star",
         name = "星光直播",
         baseUrl = "https://test-streams.mux.dev",
+        complianceNote = "演示用途：公共 HLS 测试流，不代表真实直播内容",
         live = LiveSource(
             explores = listOf(
                 ExploreGroup("热门直播", "data:application/json,$liveJson", liveRules),

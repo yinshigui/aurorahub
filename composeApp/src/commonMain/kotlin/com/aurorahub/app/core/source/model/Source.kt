@@ -14,6 +14,8 @@ data class ContentSource(
     val baseUrl: String,
     val charset: String = "UTF-8",
     val enabled: Boolean = true,
+    /** 合规/授权标注（M3/R09）：内置源明确标注「演示用途」，自定义源由维护者填写授权说明。 */
+    val complianceNote: String = "",
     val novel: NovelSource? = null,
     val comic: ComicSource? = null,
     val video: VideoSource? = null,

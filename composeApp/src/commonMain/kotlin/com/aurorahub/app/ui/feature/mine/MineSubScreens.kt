@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -168,8 +169,142 @@ fun SourceManagerScreen(onBack: () -> Unit) {
         sources.sourcesFlow.collect { list = it }
     }
 
+    // R09：新增 / 编辑 / 导入 / 校验 UI 状态
+    var editing by remember { mutableStateOf<com.aurorahub.app.core.source.model.ContentSource?>(null) }
+    var name by remember { mutableStateOf("") }
+    var baseUrl by remember { mutableStateOf("") }
+    var charset by remember { mutableStateOf("UTF-8") }
+    var complianceNote by remember { mutableStateOf("") }
+    var novelRule by remember { mutableStateOf("") }
+    var comicRule by remember { mutableStateOf("") }
+    var videoRule by remember { mutableStateOf("") }
+    var liveRule by remember { mutableStateOf("") }
+    var importText by remember { mutableStateOf("") }
+    var showImport by remember { mutableStateOf(false) }
+    var validationText by remember { mutableStateOf("") }
+    var validationTarget by remember { mutableStateOf("") }
+
+    fun startEdit(src: com.aurorahub.app.core.source.model.ContentSource?) {
+        editing = src
+        name = src?.name.orEmpty()
+        baseUrl = src?.baseUrl.orEmpty()
+        charset = src?.charset?.takeIf { it.isNotBlank() } ?: "UTF-8"
+        complianceNote = src?.complianceNote.orEmpty()
+        novelRule = src?.novel?.explores?.firstOrNull()?.rules?.list.orEmpty()
+        comicRule = src?.comic?.explores?.firstOrNull()?.rules?.list.orEmpty()
+        videoRule = src?.video?.explores?.firstOrNull()?.rules?.list.orEmpty()
+        liveRule = src?.live?.explores?.firstOrNull()?.rules?.list.orEmpty()
+        validationText = ""
+    }
+
+    fun buildSource(): com.aurorahub.app.core.source.model.ContentSource {
+        val rules = com.aurorahub.app.core.source.model.RuleSet(
+            list = "",
+        )
+        val url = baseUrl.trim()
+        val group = { rule: String ->
+            listOf(
+                com.aurorahub.app.core.source.model.ExploreGroup(
+                    name = "默认分组",
+                    url = url,
+                    rules = rules.copy(list = rule.trim()),
+                ),
+            )
+        }
+        return com.aurorahub.app.core.source.model.ContentSource(
+            id = editing?.id?.takeIf { it.isNotBlank() } ?: sources.customId(name.trim()),
+            name = name.trim(),
+            baseUrl = url,
+            charset = charset.trim().ifBlank { "UTF-8" },
+            enabled = editing?.enabled ?: true,
+            complianceNote = complianceNote.trim().ifBlank { "自定义源 · 请自行确认授权与合规性" },
+            novel = if (novelRule.isBlank()) null else com.aurorahub.app.core.source.model.NovelSource(explores = group(novelRule)),
+            comic = if (comicRule.isBlank()) null else com.aurorahub.app.core.source.model.ComicSource(explores = group(comicRule)),
+            video = if (videoRule.isBlank()) null else com.aurorahub.app.core.source.model.VideoSource(explores = group(videoRule)),
+            live = if (liveRule.isBlank()) null else com.aurorahub.app.core.source.model.LiveSource(explores = group(liveRule)),
+        )
+    }
+
     SubScaffold("源管理", onBack) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { startEdit(null) }) { Text("新增源") }
+                    OutlinedButton(onClick = { showImport = !showImport }) {
+                        Text(if (showImport) "收起导入" else "文本导入")
+                    }
+                }
+            }
+            if (showImport) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("粘贴 ContentSource JSON 规则", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(
+                            value = importText,
+                            onValueChange = { importText = it },
+                            modifier = Modifier.fillMaxWidth().height(120.dp),
+                            placeholder = { Text("{\"id\":\"custom_x\",\"name\":\"...\",\"baseUrl\":\"...\"}") },
+                        )
+                        Button(onClick = {
+                            val parsed = sources.parseSource(importText)
+                            if (parsed == null) {
+                                validationText = "导入失败：JSON 格式不合法"
+                                validationTarget = ""
+                            } else {
+                                val safe = if (parsed.id.startsWith("custom_")) parsed else parsed.copy(id = sources.customId(parsed.name))
+                                startEdit(safe)
+                                validationText = "已导入，请确认规则后保存"
+                                validationTarget = ""
+                            }
+                        }) { Text("导入到编辑态") }
+                        if (validationText.isNotBlank() && validationTarget.isEmpty()) {
+                            Text(validationText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+            if (editing != null) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            if (editing?.id?.startsWith("custom_") == true) "编辑自定义源" else "新增自定义源",
+                            fontWeight = FontWeight.Bold,
+                        )
+                        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("源名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("baseUrl") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = charset, onValueChange = { charset = it }, label = { Text("charset") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = complianceNote, onValueChange = { complianceNote = it }, label = { Text("合规/授权标注") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = novelRule, onValueChange = { novelRule = it }, label = { Text("小说列表规则") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = comicRule, onValueChange = { comicRule = it }, label = { Text("漫画列表规则") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = videoRule, onValueChange = { videoRule = it }, label = { Text("视频列表规则") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = liveRule, onValueChange = { liveRule = it }, label = { Text("直播列表规则") }, modifier = Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                val result = sources.validate(buildSource())
+                                validationText = result.summary
+                                validationTarget = ""
+                            }) { Text("校验规则") }
+                            Button(onClick = {
+                                val source = buildSource()
+                                val result = sources.validate(source)
+                                validationText = result.summary
+                                validationTarget = ""
+                                if (result.ok) {
+                                    sources.saveCustom(source)
+                                    startEdit(null)
+                                }
+                            }) { Text("保存") }
+                            OutlinedButton(onClick = { startEdit(null) }) { Text("取消") }
+                        }
+                        if (validationText.isNotBlank() && validationTarget.isEmpty()) {
+                            Text(validationText, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
             items(list) { src ->
                 Column(
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(14.dp),
@@ -181,6 +316,12 @@ fun SourceManagerScreen(onBack: () -> Unit) {
                         }
                         Switch(checked = src.enabled, onCheckedChange = { sources.setEnabled(src.id, it) })
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "合规标注：${src.complianceNote.ifBlank { "未标注（自定义源请补充授权说明）" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(6.dp))
                     val rulesPreview = listOfNotNull(src.novel, src.comic, src.video, src.live).toString()
                     Text(
@@ -191,10 +332,20 @@ fun SourceManagerScreen(onBack: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (src.id.startsWith("custom_")) {
-                        OutlinedButton(onClick = { sources.removeCustom(src.id) }, modifier = Modifier.padding(top = 6.dp)) {
-                            Text("删除")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            val result = sources.validate(src)
+                            validationText = result.summary
+                            validationTarget = src.id
+                        }) { Text("校验") }
+                        if (src.id.startsWith("custom_")) {
+                            OutlinedButton(onClick = { startEdit(src) }) { Text("编辑") }
+                            OutlinedButton(onClick = { sources.removeCustom(src.id) }) { Text("删除") }
                         }
+                    }
+                    if (validationTarget == src.id && validationText.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(validationText, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

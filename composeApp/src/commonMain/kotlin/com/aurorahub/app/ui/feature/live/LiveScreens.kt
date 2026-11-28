@@ -47,52 +47,52 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.aurorahub.app.core.data.LivesRepository
 import com.aurorahub.app.core.data.model.LiveRoomInfo
-import com.aurorahub.app.core.data.model.MediaHistoryItem
 import com.aurorahub.app.core.player.PlayerState
 import com.aurorahub.app.core.player.PlayerSurface
-import com.aurorahub.app.core.store.LocalStore
 import com.aurorahub.app.ui.components.CoverImage
+import com.aurorahub.app.ui.components.ErrorBox
 import com.aurorahub.app.ui.components.LoadingBox
+import com.aurorahub.app.ui.feature.common.UiState
+import com.aurorahub.app.ui.feature.common.dataOrNull
+import com.aurorahub.app.ui.feature.common.errorMessage
+import com.aurorahub.app.ui.feature.common.usingFallback
 import com.aurorahub.app.ui.navigation.Routes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.time.Clock
-import org.koin.compose.getKoin
+import org.koin.compose.viewmodel.koinViewModel
 import kotlin.random.Random
 
 // ============================ 直播列表 ============================
 
 @Composable
 fun LiveListScreen(onNavigate: (String) -> Unit) {
-    val koin = getKoin()
-    val repo = remember { koin.get<LivesRepository>() }
-    val sources = remember { koin.get<com.aurorahub.app.core.source.SourceManager>() }
+    val vm: LiveListViewModel = koinViewModel()
+    val stateValue by vm.state.collectAsState()
+    val state = stateValue
+    val rooms = state.dataOrNull().orEmpty()
 
-    val allSources = remember { sources.enabledSources().filter { it.live != null } }
-    var rooms by remember { mutableStateOf<List<LiveRoomInfo>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-
-    LaunchedEffect(Unit) {
-        val s = allSources.firstOrNull() ?: run { loading = false; return@LaunchedEffect }
-        rooms = repo.explore(s.id, 0)
-        loading = false
-    }
+    LaunchedEffect(Unit) { vm.ensureLoaded() }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("星光直播", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("真实公共 HLS 测试流 · 弹幕互动", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
-        if (loading) {
-            LoadingBox()
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(220.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                itemsIndexed(rooms) { _, room -> LiveCard(room) { onNavigate(Routes.liveRoom(room.sourceId, room.id)) } }
+        when (state) {
+            is UiState.Loading -> LoadingBox()
+            is UiState.Error, is UiState.Empty -> ErrorBox(message = state.errorMessage(), onRetry = { vm.reload() })
+            is UiState.Success -> {
+                if (state.usingFallback) {
+                    ErrorBox(message = state.message, onRetry = { vm.reload() }, demoData = true, compact = true)
+                    Spacer(Modifier.height(8.dp))
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(220.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    itemsIndexed(rooms) { _, room -> LiveCard(room) { onNavigate(Routes.liveRoom(room.sourceId, room.id)) } }
+                }
             }
         }
     }
@@ -136,35 +136,33 @@ private data class Danmaku(val id: Int, val text: String, val track: Int)
 
 @Composable
 fun LiveRoomScreen(sourceId: String, roomId: String, onBack: () -> Unit) {
-    val koin = getKoin()
-    val repo = remember { koin.get<LivesRepository>() }
-    val store = remember { koin.get<LocalStore>() }
+    val vm: LiveRoomViewModel = koinViewModel()
+    val stateValue by vm.state.collectAsState()
+    val state = stateValue
     val scope = rememberCoroutineScope()
     val playerState = remember { PlayerState() }
 
-    var room by remember { mutableStateOf<LiveRoomInfo?>(null) }
     var followed by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
+    var welcomeAdded by remember { mutableStateOf(false) }
     val chat = remember { mutableStateListOf<Pair<String, String>>() } // name to message
 
     val danmaku = remember { mutableStateListOf<Danmaku>() }
     var danmakuId by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(sourceId, roomId) {
-        val r = repo.room(sourceId, roomId)
-        room = r
-        store.addHistory(
-            MediaHistoryItem(
-                MediaHistoryItem.Kind.LIVE, sourceId, r.id, r.name, r.cover,
-                Routes.liveRoom(sourceId, r.id),
-                Clock.System.now().toEpochMilliseconds(),
-            )
-        )
-        chat += botNames.random() to "欢迎进入「${r.name}」直播间～"
+    LaunchedEffect(sourceId, roomId) { vm.ensureLoaded(sourceId, roomId) }
+
+    LaunchedEffect(state) {
+        if (welcomeAdded) return@LaunchedEffect
+        val loaded = state.dataOrNull() ?: return@LaunchedEffect
+        welcomeAdded = true
+        chat += botNames.random() to "欢迎进入「${loaded.name}」直播间～"
     }
 
-    // 弹幕生成
-    LaunchedEffect(room) {
+    // 弹幕生成 / 机器人聊天为本地模拟（Q6），仍保留在 Composable
+    val roomReady = state.dataOrNull() != null
+    LaunchedEffect(roomReady) {
+        if (!roomReady) return@LaunchedEffect
         while (true) {
             delay(Random.nextLong(1200, 2600))
             if (danmaku.size < 12) {
@@ -172,8 +170,8 @@ fun LiveRoomScreen(sourceId: String, roomId: String, onBack: () -> Unit) {
             }
         }
     }
-    // 机器人聊天
-    LaunchedEffect(room) {
+    LaunchedEffect(roomReady) {
+        if (!roomReady) return@LaunchedEffect
         while (true) {
             delay(Random.nextLong(2500, 5000))
             chat += botNames.random() to danmakuPool.random()
@@ -181,8 +179,17 @@ fun LiveRoomScreen(sourceId: String, roomId: String, onBack: () -> Unit) {
         }
     }
 
-    val r = room
-    if (r == null) { LoadingBox("连接直播间…"); return }
+    val r = state.dataOrNull()
+    if (r == null) {
+        when (state) {
+            is UiState.Error, is UiState.Empty -> ErrorBox(
+                message = state.errorMessage(),
+                onRetry = { vm.retry(sourceId, roomId) },
+            )
+            else -> LoadingBox("连接直播间…")
+        }
+        return
+    }
 
     Column(Modifier.fillMaxSize()) {
         // 播放器 + 弹幕层

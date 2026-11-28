@@ -85,7 +85,7 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
                 Text("暂无足迹，去发现页逛逛吧", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(continueItems) { h ->
+                    items(items = continueItems, key = { h -> "${h.kind.name}|${h.sourceId}|${h.id}" }) { h ->
                         Column(Modifier.width(120.dp).clickable { onNavigate(h.detailRoute) }) {
                             CoverImage(h.cover, h.name, Modifier.fillMaxWidth().height(72.dp))
                             Spacer(Modifier.height(4.dp))
@@ -112,7 +112,7 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
         item {
             SectionTitle("热门小说")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(novels) { b ->
+                items(items = novels, key = { b -> "${b.sourceId}|${b.id}" }) { b ->
                     Column(Modifier.width(96.dp).clickable { onNavigate(Routes.novelDetail(b.sourceId, b.id)) }) {
                         CoverImage(b.cover, b.name, Modifier.fillMaxWidth().height(128.dp))
                         Spacer(Modifier.height(4.dp))
@@ -124,7 +124,7 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
         item {
             SectionTitle("漫画画廊")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(comics) { c ->
+                items(items = comics, key = { c -> "${c.sourceId}|${c.id}" }) { c ->
                     Column(Modifier.width(96.dp).clickable { onNavigate(Routes.comicDetail(c.sourceId, c.id)) }) {
                         CoverImage(c.cover, c.name, Modifier.fillMaxWidth().height(128.dp))
                         Spacer(Modifier.height(4.dp))
@@ -136,7 +136,7 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
         item {
             SectionTitle("精选视频")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(videos) { v ->
+                items(items = videos, key = { v -> "${v.sourceId}|${v.id}" }) { v ->
                     Column(Modifier.width(160.dp).clickable { onNavigate(Routes.videoDetail(v.sourceId, v.id)) }) {
                         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                             CoverImage(v.cover, v.name, Modifier.fillMaxSize())
@@ -150,7 +150,7 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
         item {
             SectionTitle("直播热榜")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(lives) { l ->
+                items(items = lives, key = { l -> "${l.sourceId}|${l.id}" }) { l ->
                     Column(Modifier.width(160.dp).clickable { onNavigate(Routes.liveRoom(l.sourceId, l.id)) }) {
                         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                             CoverImage(l.cover, l.name, Modifier.fillMaxSize())

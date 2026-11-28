@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#05070c">
+    <title>极光盒 AuroraHub</title>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: #05070c;
+            overflow: hidden;
+            overscroll-behavior: none;
+            -webkit-user-select: none;
+            user-select: none;
+            touch-action: manipulation;
+        }
+        #ComposeTarget {
+            width: 100%;
+            height: 100%;
+            display: block;
+            outline: none;
+        }
+        #loading {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            color: #9fb1d1;
+            font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+            font-size: 14px;
+        }
+        #loading .ring {
+            width: 36px;
+            height: 36px;
+            border: 3px solid rgba(159, 177, 209, 0.25);
+            border-top-color: #6aa6ff;
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+<canvas id="ComposeTarget"></canvas>
+<div id="loading">
+    <div class="ring"></div>
+    <div>极光盒 AuroraHub 加载中…</div>
+</div>
+<script>
+    // M4/R10：Kotlin/Wasm 的 JS 互操作不支持 ByteArray 形参，
+    // 由 Kotlin 侧传 Latin-1 字符串，这里还原字节并调用浏览器原生 TextDecoder。
+    // 不支持的标签 / 解码失败返回 null，Kotlin 侧回退 UTF-8。
+    window.auroraDecodeBytes = function (latin1, label) {
+        try {
+            var bytes = Uint8Array.from(latin1, function (c) { return c.charCodeAt(0) & 0xff; });
+            return new TextDecoder(label).decode(bytes);
+        } catch (e) {
+            return null;
+        }
+    };
+</script>
+<script src="auroraHub.js"></script>
+</body>
+</html>

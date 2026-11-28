@@ -8,8 +8,96 @@ on:
   workflow_dispatch:
 
 jobs:
+  # M1/R02：PR 必经质量门禁。仓库需在 Branch protection 中把 quality 设为必需检查，
+  # 才能真正阻止合并；本工作流通过 needs 保证质量不过时其余构建任务全部跳过。
+  quality:
+    name: 质量门禁（架构守护 + detekt + 公共单测）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: 架构守护 + detekt（前置 checkArchitecture 会扫描源码层次）
+        run: ./gradlew detekt
+
+      - name: 公共单测（commonTest 在 JVM/desktop 目标执行）
+        run: ./gradlew :composeApp:desktopTest
+
+      # M4/R12：覆盖率报告（Kover 0.9.11 + Kotlin 2.4.21/AGP 9.5.2 实测可用）
+      - name: 生成核心层覆盖率 XML 报告
+        run: ./gradlew :composeApp:koverXmlReportDesktopCoverage
+
+      - name: 展示测试清单与覆盖率摘要
+        shell: bash
+        run: |
+          echo '## M4 测试清单与覆盖率' >> "$GITHUB_STEP_SUMMARY"
+          echo '### desktopTest' >> "$GITHUB_STEP_SUMMARY"
+          total=0; failed=0
+          for f in composeApp/build/test-results/desktopTest/TEST-*.xml; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f" .xml)
+            tests=$(sed -n 's/.*tests="\([0-9]*\)".*/\1/p' "$f" | head -1)
+            fails=$(sed -n 's/.*failures="\([0-9]*\)".*/\1/p' "$f" | head -1)
+            total=$((total + ${tests:-0})); failed=$((failed + ${fails:-0}))
+            echo "- $name：${tests:-0} 个测试，${fails:-0} 个失败" >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "- **合计 ${total} 个测试，${failed} 个失败**" >> "$GITHUB_STEP_SUMMARY"
+          echo '### Kover 覆盖率' >> "$GITHUB_STEP_SUMMARY"
+          echo 'XML 报告见上传的 coverage-report artifact；核心层目标 ≥60%。' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurorahub-test-coverage
+          path: |
+            composeApp/build/test-results/desktopTest/**
+            composeApp/build/reports/kover/**
+          if-no-files-found: warn
+
+  wasm:
+    name: Wasm 编译验证
+    needs: [quality]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 编译 wasmJs 产物与公共测试源集
+        # Wasm 运行时单测在此阶段尚不稳定：先保证 commonTest 在 Wasm 目标可编译，
+        # JVM 端实际执行同一份单测（见 quality job）。
+        run: ./gradlew :composeApp:compileKotlinWasmJs :composeApp:compileTestKotlinWasmJs
+
+      - name: 构建浏览器分发包（非门禁）
+        # webpack 打包依赖本机 npm/yarn 环境，偶发不稳定；编译验证已是强门禁。
+        continue-on-error: true
+        run: ./gradlew :composeApp:wasmJsBrowserDistribution
+
+      - name: Upload wasm distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurorahub-wasm
+          path: composeApp/build/dist/wasmJs/productionExecutable/**
+          if-no-files-found: warn
+
   android:
     name: Android APK
+    needs: [quality]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +121,7 @@ jobs:
 
   desktop:
     name: Desktop (${{ matrix.os }})
+    needs: [quality]
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
@@ -51,10 +140,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests
-        if: matrix.os == 'ubuntu-latest'
-        run: ./gradlew :composeApp:desktopTest
-
       - name: Package desktop distribution
         run: ./gradlew :composeApp:packageDistributionForCurrentOS
 
@@ -67,6 +152,7 @@ jobs:
 
   ios:
     name: iOS framework（编译验证）
+    needs: [quality]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

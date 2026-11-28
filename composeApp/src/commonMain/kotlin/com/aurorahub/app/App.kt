@@ -1,21 +1,32 @@
 package com.aurorahub.app
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.aurorahub.app.core.di.appModule
+import com.aurorahub.app.core.perf.StartupTimer
 import com.aurorahub.app.ui.feature.comic.ComicDetailScreen
 import com.aurorahub.app.ui.feature.comic.ComicReaderScreen
 import com.aurorahub.app.ui.feature.comic.ComicStoreScreen
@@ -41,18 +52,32 @@ import com.aurorahub.app.ui.navigation.NovelDetailArgs
 import com.aurorahub.app.ui.navigation.NovelReaderArgs
 import com.aurorahub.app.ui.navigation.Routes
 import com.aurorahub.app.ui.navigation.VideoDetailArgs
+import com.aurorahub.app.ui.di.presentationModule
 import com.aurorahub.app.ui.theme.AuroraTheme
 import org.koin.compose.KoinApplication
 
+/** 非 Android 端没有 Activity 作为 ViewModelStoreOwner，提供一个应用级兜底 owner。 */
+private class FallbackViewModelStoreOwner : ViewModelStoreOwner {
+    override val viewModelStore: ViewModelStore = ViewModelStore()
+}
+
 @Composable
 fun App() {
+    // M4/R13：只做打点，不改变生产逻辑；Release 下 Log 自动收敛 INFO
+    StartupTimer.markAppStart()
+    val fallbackOwner = remember { FallbackViewModelStoreOwner() }
+    val owner = LocalViewModelStoreOwner.current ?: fallbackOwner
     KoinApplication(application = {
-        modules(appModule)
+        modules(appModule, presentationModule)
     }) {
+        CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
         AuroraTheme {
             val navController = rememberNavController()
             val backStackEntry by navController.currentBackStackEntryAsState()
             val currentRoute = backStackEntry?.destination?.route
+
+            // 首帧打点：组合完成且 NavHost 已挂载，可比纯 Activity onCreate 更贴近用户感知
+            LaunchedEffect(Unit) { StartupTimer.markFirstFrame() }
 
             // 统一导航入口：字符串路由自动解析为类型安全参数
             val onNavigate: (String) -> Unit = { route ->
@@ -91,11 +116,16 @@ fun App() {
                     }
                 },
             ) { padding ->
-                NavHost(
-                    navController = navController,
-                    startDestination = Routes.HOME,
-                    modifier = Modifier.fillMaxSize().padding(padding),
+                // 移动端适配：窄屏铺满、宽屏（桌面 Web/桌面端窗口）限宽居中，保持手机 App 视觉
+                Box(
+                    Modifier.fillMaxSize().padding(padding),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = Routes.HOME,
+                        modifier = Modifier.fillMaxSize().widthIn(max = 960.dp),
+                    ) {
                     // 三主 Tab
                     composable(Routes.HOME) { HomeScreen(onNavigate) }
                     composable(Routes.DISCOVER) { DiscoverScreen(onNavigate) }
@@ -143,8 +173,10 @@ fun App() {
                     composable(Routes.FAVORITES) { FavoritesScreen(onBack = { navController.popBackStack() }, onNavigate = onNavigate) }
                     composable(Routes.SOURCES) { SourceManagerScreen(onBack = { navController.popBackStack() }) }
                     composable(Routes.SETTINGS) { SettingsScreen(onBack = { navController.popBackStack() }) }
+                    }
                 }
             }
+        }
         }
     }
 }

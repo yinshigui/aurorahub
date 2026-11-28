@@ -21,3 +21,6 @@ iosApp/Pods/
 
 # 沙箱临时文件
 *.log
+
+# WorkBuddy 工具数据（项目工作日志等非源码资产）
+.workbuddy-ai/

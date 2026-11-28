@@ -10,12 +10,18 @@ import com.aurorahub.app.core.data.model.VideoInfo
 import com.aurorahub.app.core.network.Http
 import com.aurorahub.app.core.source.SourceManager
 import com.aurorahub.app.core.source.model.ContentSource
+import com.aurorahub.app.core.source.model.ExploreGroup
 import com.aurorahub.app.core.source.model.RuleSet
+import com.aurorahub.app.core.source.model.SearchRules
 import com.aurorahub.app.core.source.rule.RuleEngine
 
 /**
  * 仓储层：源规则解析 + 失败自动兜底 BuiltinData。
- * 列表解析结果缓存在内存，供详情"免二跳"复用。
+ *
+ * M2/R04：所有频道共用的 explore/search/fetchList/缓存骨架已上移到 [BaseRepository]；
+ * 这里只保留频道特有规则（字段映射、详情、目录、正文/页图/直播间）与公开签名。
+ * 旧方法全部委派给新增的 `xxxResult()`，UI 可按需读取错误态。
+ * 所有失败路径仍走 withFailureLog，M1 日志链未删除。
  */
 private fun picsumCover(seed: String, w: Int = 300, h: Int = 400): String =
     "https://picsum.photos/seed/${seed.hashCode().let { if (it < 0) "n${-it}" else "$it" }}/$w/$h"
@@ -24,43 +30,58 @@ private fun picsumCover(seed: String, w: Int = 300, h: Int = 400): String =
 
 class NovelRepository(
     private val http: Http,
-    private val engine: RuleEngine,
+    engine: RuleEngine,
     private val sources: SourceManager,
-) {
-    internal val listCache = mutableMapOf<String, List<BookInfo>>()
-    private val tocCache = mutableMapOf<String, List<ChapterInfo>>()
+) : BaseRepository<BookInfo>(engine, { id -> sources.byId(id) }) {
 
-    suspend fun explore(sourceId: String, groupIndex: Int): List<BookInfo> {
-        val src = sources.byId(sourceId) ?: return BuiltinData.novels
-        val group = src.novel?.explores?.getOrNull(groupIndex) ?: return BuiltinData.novels
-        return runCatching { fetchList(src, group.url, group.rules, "$sourceId:explore$groupIndex") }
-            .getOrNull()?.takeIf { it.isNotEmpty() } ?: BuiltinData.novels
+    private val tocCache = TtlCache<List<ChapterInfo>>()
+
+    override val channel: String = "小说"
+
+    override fun fallbackList(): List<BookInfo> = BuiltinData.novels
+
+    override fun itemId(item: BookInfo): String = item.id
+
+    override fun exploreGroups(src: ContentSource): List<ExploreGroup> = src.novel?.explores.orEmpty()
+
+    override fun searchRules(src: ContentSource): SearchRules? = src.novel?.search
+
+    override fun matchesKey(item: BookInfo, key: String): Boolean =
+        item.name.contains(key, true) || item.author.contains(key, true)
+
+    override suspend fun parseItems(
+        ctx: RuleEngine.Ctx,
+        rules: RuleSet,
+        sourceId: String,
+    ): List<BookInfo> = engine.evalNodes(rules.list, ctx).mapNotNull { node ->
+        val name = engine.evalString(rules.name, node)
+        if (name.isBlank()) return@mapNotNull null
+        val id = engine.evalUrl(rules.detailUrl, node).ifBlank { name }
+        BookInfo(
+            sourceId = sourceId, id = id, name = name,
+            author = engine.evalString(rules.author, node),
+            cover = engine.evalUrl(rules.cover, node).ifBlank { picsumCover(id) },
+            intro = engine.evalString(rules.intro, node),
+            status = engine.evalString(rules.extra1, node),
+        )
     }
 
-    suspend fun search(sourceId: String, key: String): List<BookInfo> {
-        val src = sources.byId(sourceId) ?: return BuiltinData.novels
-        val search = src.novel?.search ?: return BuiltinData.novels
-        return runCatching {
-            val url = engine.buildUrl(search.urlTemplate, mapOf("key" to key, "page" to "1"))
-            val ctx = engine.fetchCtx(url, src.charset)
-            var items = parseItems(ctx, search.rules, sourceId)
-            if (search.clientFilter) {
-                items = items.filter { it.name.contains(key, true) || it.author.contains(key, true) }
-            }
-            items
-        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: BuiltinData.novels.filter {
-            it.name.contains(key, true) || it.author.contains(key, true)
-        }.ifEmpty { BuiltinData.novels }
-    }
+    private fun builtinDetail(bookId: String): BookInfo =
+        BuiltinData.novelById(bookId) ?: BuiltinData.novels.first()
 
-    suspend fun detail(sourceId: String, bookId: String): BookInfo {
-        cachedBook(bookId)?.let { cached ->
-            return enrich(cached)
-        }
-        val src = sources.byId(sourceId)
+    suspend fun detail(sourceId: String, bookId: String): BookInfo =
+        detailResult(sourceId, bookId).valueOr(builtinDetail(bookId))
+
+    suspend fun detailResult(sourceId: String, bookId: String): ResultState<BookInfo> {
+        val cached = findCached(bookId)
+        if (cached != null) return ResultState.Success(enrich(cached))
+
+        val src = findSource(sourceId)
         val dr = src?.novel?.detail
-        if (src == null || dr == null) return BuiltinData.novelById(bookId) ?: BuiltinData.novels.first()
-        return runCatching {
+        if (src == null || dr == null) {
+            return ResultState.Fallback(builtinDetail(bookId), DataFailure.missingRule(channel, sourceId))
+        }
+        val outcome = runCatching {
             val ctx = engine.fetchCtx(bookId, src.charset)
             BookInfo(
                 sourceId = sourceId, id = bookId,
@@ -70,70 +91,107 @@ class NovelRepository(
                 intro = engine.evalString(dr.intro, ctx),
                 status = engine.evalString(dr.status, ctx),
             )
-        }.getOrElse { BuiltinData.novelById(bookId) ?: BuiltinData.novels.first() }
+        }.withFailureLog("详情解析失败")
+
+        val error = outcome.exceptionOrNull()
+        if (error != null) {
+            return ResultState.Fallback(builtinDetail(bookId), DataFailure.from(error, "详情解析失败"))
+        }
+        return ResultState.Success(outcome.getOrThrow())
     }
 
-    suspend fun toc(sourceId: String, book: BookInfo): List<ChapterInfo> {
-        tocCache[book.id]?.let { return it }
-        val src = sources.byId(sourceId)
+    suspend fun toc(sourceId: String, book: BookInfo): List<ChapterInfo> =
+        tocResult(sourceId, book).valueOr(BuiltinData.novelToc(book))
+
+    suspend fun tocResult(sourceId: String, book: BookInfo): ResultState<List<ChapterInfo>> {
+        tocCache.get(book.id)?.let { return ResultState.Success(it) }
+
+        val src = findSource(sourceId)
         val cr = src?.novel?.content
-        if (src == null || cr == null) return BuiltinData.novelToc(book)
-        val result = if (cr.tocList.isNullOrBlank()) {
+        if (src == null || cr == null) {
+            return ResultState.Fallback(BuiltinData.novelToc(book), DataFailure.missingRule(channel, sourceId))
+        }
+
+        val parsed: List<ChapterInfo> = if (cr.tocList.isNullOrBlank()) {
             listOf(ChapterInfo(0, book.name, book.id))
-        } else runCatching {
-            val ctx = engine.fetchCtx(book.id, src.charset)
-            engine.evalNodes(cr.tocList, ctx).mapIndexedNotNull { i, node ->
-                val href = engine.evalUrl(cr.tocHrefRule, node)
-                if (href.isBlank()) null
-                else ChapterInfo(i, engine.evalString(cr.tocName, node).ifBlank { "第${i + 1}章" }, href)
-            }.take(200)
-        }.getOrNull().orEmpty()
-        val toc = result.ifEmpty { BuiltinData.novelToc(book) }
-        tocCache[book.id] = toc
-        return toc
+        } else {
+            val outcome = runCatching {
+                val ctx = engine.fetchCtx(book.id, src.charset)
+                engine.evalNodes(cr.tocList, ctx).mapIndexedNotNull { i, node ->
+                    val href = engine.evalUrl(cr.tocHrefRule, node)
+                    if (href.isBlank()) null
+                    else ChapterInfo(i, engine.evalString(cr.tocName, node).ifBlank { "第${i + 1}章" }, href)
+                }.take(200)
+            }.withFailureLog("列表/章节解析失败")
+
+            val error = outcome.exceptionOrNull()
+            if (error != null) {
+                // 失败结果不写缓存，UI 的「重试」按钮可以真正重新抓取
+                return ResultState.Fallback(
+                    BuiltinData.novelToc(book),
+                    DataFailure.from(error, "列表/章节解析失败"),
+                )
+            }
+            outcome.getOrThrow()
+        }
+
+        if (parsed.isEmpty()) {
+            return ResultState.Fallback(
+                BuiltinData.novelToc(book),
+                DataFailure.empty(channel, "章节解析"),
+            )
+        }
+        tocCache.put(book.id, parsed)
+        return ResultState.Success(parsed)
     }
 
-    suspend fun content(sourceId: String, book: BookInfo, chapter: ChapterInfo): NovelChapterContent {
-        val src = sources.byId(sourceId)
+    suspend fun content(sourceId: String, book: BookInfo, chapter: ChapterInfo): NovelChapterContent =
+        contentResult(sourceId, book, chapter).valueOr(BuiltinData.novelContent(book, chapter))
+
+    suspend fun contentResult(
+        sourceId: String,
+        book: BookInfo,
+        chapter: ChapterInfo,
+    ): ResultState<NovelChapterContent> {
+        val src = findSource(sourceId)
         val cr = src?.novel?.content
-        if (src == null || cr == null) return BuiltinData.novelContent(book, chapter)
-        return runCatching {
+        if (src == null || cr == null) {
+            return ResultState.Fallback(
+                BuiltinData.novelContent(book, chapter),
+                DataFailure.missingRule(channel, sourceId),
+            )
+        }
+        val outcome = runCatching {
             val ctx = engine.fetchCtx(chapter.url, src.charset)
             val paras = engine.evalStrings(cr.contentList, ctx).toMutableList()
             // 内容分页跟随（最多 3 页）
             var pageCtx = ctx
             repeat(3) {
-                val next = cr.nextContentPage?.let { engine.evalUrl(it, pageCtx) }?.takeIf { it.isNotBlank() } ?: return@repeat
+                val next = cr.nextContentPage?.let { rule -> engine.evalUrl(rule, pageCtx) }
+                    ?.takeIf { it.isNotBlank() } ?: return@repeat
                 pageCtx = engine.fetchCtx(next, src.charset)
                 paras += engine.evalStrings(cr.contentList, pageCtx)
             }
             NovelChapterContent(chapter.title, paras.ifEmpty { BuiltinData.novelContent(book, chapter).paragraphs })
-        }.getOrElse { BuiltinData.novelContent(book, chapter) }
-    }
+        }.withFailureLog("详情解析失败")
 
-    private suspend fun fetchList(src: ContentSource, url: String, rules: RuleSet, cacheKey: String): List<BookInfo> {
-        val ctx = engine.fetchCtx(url, src.charset)
-        val items = parseItems(ctx, rules, src.id)
-        if (items.isNotEmpty()) listCache[cacheKey] = items
-        return items
-    }
-
-    private suspend fun parseItems(ctx: RuleEngine.Ctx, rules: RuleSet, sourceId: String): List<BookInfo> =
-        engine.evalNodes(rules.list, ctx).mapNotNull { node ->
-            val name = engine.evalString(rules.name, node)
-            if (name.isBlank()) return@mapNotNull null
-            val id = engine.evalUrl(rules.detailUrl, node).ifBlank { name }
-            BookInfo(
-                sourceId = sourceId, id = id, name = name,
-                author = engine.evalString(rules.author, node),
-                cover = engine.evalUrl(rules.cover, node).ifBlank { picsumCover(id) },
-                intro = engine.evalString(rules.intro, node),
-                status = engine.evalString(rules.extra1, node),
+        val error = outcome.exceptionOrNull()
+        if (error != null) {
+            return ResultState.Fallback(
+                BuiltinData.novelContent(book, chapter),
+                DataFailure.from(error, "详情解析失败"),
             )
         }
-
-    private fun cachedBook(bookId: String): BookInfo? =
-        listCache.values.flatten().firstOrNull { it.id == bookId }
+        val value = outcome.getOrThrow()
+        return if (value.paragraphs.isEmpty()) {
+            ResultState.Fallback(
+                BuiltinData.novelContent(book, chapter),
+                DataFailure.empty(channel, "正文解析"),
+            )
+        } else {
+            ResultState.Success(value)
+        }
+    }
 
     private suspend fun enrich(cached: BookInfo): BookInfo {
         val src = sources.byId(cached.sourceId) ?: return cached
@@ -147,7 +205,7 @@ class NovelRepository(
                 intro = engine.evalString(dr.intro, ctx).ifBlank { cached.intro },
                 status = engine.evalString(dr.status, ctx).ifBlank { cached.status },
             )
-        }.getOrDefault(cached)
+        }.withFailureLog("缓存补全详情失败").getOrDefault(cached)
     }
 }
 
@@ -155,51 +213,58 @@ class NovelRepository(
 
 class ComicsRepository(
     private val http: Http,
-    private val engine: RuleEngine,
+    engine: RuleEngine,
     private val sources: SourceManager,
-) {
-    internal val listCache = mutableMapOf<String, List<ComicInfo>>()
-    private val pagesCache = mutableMapOf<String, List<String>>()
+) : BaseRepository<ComicInfo>(engine, { id -> sources.byId(id) }) {
 
-    suspend fun explore(sourceId: String, groupIndex: Int): List<ComicInfo> {
-        val src = sources.byId(sourceId) ?: return BuiltinData.comics
-        val group = src.comic?.explores?.getOrNull(groupIndex) ?: return BuiltinData.comics
-        return runCatching { fetchList(src, group.url, group.rules, "$sourceId:explore$groupIndex") }
-            .getOrNull()?.takeIf { it.isNotEmpty() } ?: BuiltinData.comics
+    private val pagesCache = TtlCache<List<String>>()
+
+    override val channel: String = "漫画"
+
+    override fun fallbackList(): List<ComicInfo> = BuiltinData.comics
+
+    override fun itemId(item: ComicInfo): String = item.id
+
+    override fun exploreGroups(src: ContentSource): List<ExploreGroup> = src.comic?.explores.orEmpty()
+
+    override fun searchRules(src: ContentSource): SearchRules? = src.comic?.search
+
+    override fun matchesKey(item: ComicInfo, key: String): Boolean = item.name.contains(key, true)
+
+    override suspend fun parseItems(
+        ctx: RuleEngine.Ctx,
+        rules: RuleSet,
+        sourceId: String,
+    ): List<ComicInfo> = engine.evalNodes(rules.list, ctx).mapNotNull { node ->
+        val name = engine.evalString(rules.name, node)
+        if (name.isBlank()) return@mapNotNull null
+        val id = engine.evalUrl(rules.detailUrl, node).ifBlank { name }
+        ComicInfo(
+            sourceId = sourceId, id = id, name = name,
+            author = engine.evalString(rules.author, node),
+            cover = engine.evalUrl(rules.cover, node).ifBlank { picsumCover(id) },
+            intro = engine.evalString(rules.intro, node),
+        )
     }
 
-    suspend fun search(sourceId: String, key: String): List<ComicInfo> {
-        val src = sources.byId(sourceId) ?: return BuiltinData.comics
-        val search = src.comic?.search ?: return BuiltinData.comics
-        return runCatching {
-            val url = engine.buildUrl(search.urlTemplate, mapOf("key" to key, "page" to "1"))
-            val ctx = engine.fetchCtx(url, src.charset)
-            var items = parseItems(ctx, search.rules, sourceId)
-            if (search.clientFilter) items = items.filter { it.name.contains(key, true) }
-            items
-        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: BuiltinData.comics.filter { it.name.contains(key, true) }
-            .ifEmpty { BuiltinData.comics }
-    }
+    suspend fun detail(sourceId: String, comicId: String): ComicInfo =
+        detailResult(sourceId, comicId).valueOr(BuiltinData.comics.first())
 
-    suspend fun detail(sourceId: String, comicId: String): ComicInfo {
-        val cached = listCache.values.flatten().firstOrNull { it.id == comicId }
-        if (cached != null) {
-            val src = sources.byId(sourceId) ?: return cached
-            val dr = src.comic?.detail ?: return cached
-            return runCatching {
-                val ctx = engine.fetchCtx(comicId, src.charset)
-                cached.copy(
-                    name = engine.evalString(dr.name, ctx).ifBlank { cached.name },
-                    intro = engine.evalString(dr.intro, ctx).ifBlank { cached.intro },
-                    cover = engine.evalUrl(dr.cover, ctx).ifBlank { cached.cover },
-                )
-            }.getOrDefault(cached)
+    suspend fun detailResult(sourceId: String, comicId: String): ResultState<ComicInfo> {
+        val cached = findCached(comicId)
+        if (cached != null) return ResultState.Success(enrichCached(cached, sourceId))
+
+        val builtin = BuiltinData.comicById(comicId)
+        if (builtin != null) {
+            return ResultState.Fallback(builtin, DataFailure.missingRule(channel, sourceId))
         }
-        BuiltinData.comicById(comicId)?.let { return it }
-        val src = sources.byId(sourceId)
+        val src = findSource(sourceId)
         val dr = src?.comic?.detail
-        if (src == null || dr == null) return BuiltinData.comics.first()
-        return runCatching {
+        if (src == null || dr == null) {
+            return ResultState.Fallback(BuiltinData.comics.first(), DataFailure.missingRule(channel, sourceId))
+        }
+
+        val outcome = runCatching {
             val ctx = engine.fetchCtx(comicId, src.charset)
             ComicInfo(
                 sourceId = sourceId, id = comicId,
@@ -208,189 +273,244 @@ class ComicsRepository(
                 cover = engine.evalUrl(dr.cover, ctx).ifBlank { picsumCover(comicId) },
                 intro = engine.evalString(dr.intro, ctx),
             )
-        }.getOrElse { BuiltinData.comics.first() }
+        }.withFailureLog("详情解析失败")
+
+        val error = outcome.exceptionOrNull()
+        if (error != null) {
+            return ResultState.Fallback(
+                BuiltinData.comics.first(),
+                DataFailure.from(error, "详情解析失败"),
+            )
+        }
+        return ResultState.Success(outcome.getOrThrow())
     }
 
-    suspend fun chapters(sourceId: String, comic: ComicInfo): List<ComicChapter> {
-        val src = sources.byId(sourceId)
+    suspend fun chapters(sourceId: String, comic: ComicInfo): List<ComicChapter> =
+        chaptersResult(sourceId, comic).valueOr(listOf(defaultChapter(sourceId, comic)))
+
+    suspend fun chaptersResult(sourceId: String, comic: ComicInfo): ResultState<List<ComicChapter>> {
+        val src = findSource(sourceId)
         val clr = src?.comic?.chapters
         if (src == null || clr == null || clr.list.isNullOrBlank()) {
-            // 单章模式：内容页 = 源站列表页（内置书封画廊即如此设计）
-            return listOf(ComicChapter(0, "全一话", src?.baseUrl?.takeIf { it.isNotBlank() } ?: comic.id))
+            // 单章模式：内容页 = 源站列表页（内置书封画廊即如此设计），不属于失败态
+            return ResultState.Success(listOf(ComicChapter(0, "全一话", src?.baseUrl?.takeIf { it.isNotBlank() } ?: comic.id)))
         }
-        return runCatching {
-            val ctx = engine.fetchCtx(clr.tocHref?.let { engine.buildUrl(it, emptyMap()) } ?: comic.id, src.charset)
+        val outcome = runCatching {
+            val ctx = engine.fetchCtx(
+                clr.tocHref?.let { engine.buildUrl(it, emptyMap()) } ?: comic.id,
+                src.charset,
+            )
             engine.evalNodes(clr.list, ctx).mapIndexedNotNull { i, node ->
                 val href = engine.evalUrl(clr.href, node)
                 if (href.isBlank()) null
                 else ComicChapter(i, engine.evalString(clr.name, node).ifBlank { "第${i + 1}话" }, href)
             }.take(200)
-        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: listOf(ComicChapter(0, "全一话", src.baseUrl))
+        }.withFailureLog("章节解析失败")
+
+        val error = outcome.exceptionOrNull()
+        if (error != null) {
+            return ResultState.Fallback(listOf(defaultChapter(sourceId, comic)), DataFailure.from(error, "章节解析失败"))
+        }
+        val items = outcome.getOrThrow()
+        return if (items.isEmpty()) {
+            ResultState.Fallback(listOf(defaultChapter(sourceId, comic)), DataFailure.empty(channel, "章节解析"))
+        } else {
+            ResultState.Success(items)
+        }
     }
 
-    suspend fun pages(sourceId: String, comic: ComicInfo, chapter: ComicChapter): List<String> {
-        pagesCache[chapter.url]?.let { return it }
-        val src = sources.byId(sourceId)
+    suspend fun pages(sourceId: String, comic: ComicInfo, chapter: ComicChapter): List<String> =
+        pagesResult(sourceId, comic, chapter).valueOr(BuiltinData.comicPages(comic))
+
+    suspend fun pagesResult(
+        sourceId: String,
+        comic: ComicInfo,
+        chapter: ComicChapter,
+    ): ResultState<List<String>> {
+        pagesCache.get(chapter.url)?.let { return ResultState.Success(it) }
+
+        val src = findSource(sourceId)
         val pr = src?.comic?.pages
-        if (src == null || pr == null) return BuiltinData.comicPages(comic)
-        val result = runCatching {
+        if (src == null || pr == null) {
+            return ResultState.Fallback(BuiltinData.comicPages(comic), DataFailure.missingRule(channel, sourceId))
+        }
+        val outcome = runCatching {
             val ctx = engine.fetchCtx(chapter.url, src.charset)
             engine.evalStrings(pr.list, ctx)
-        }.getOrNull().orEmpty()
-        val pages = result.ifEmpty { BuiltinData.comicPages(comic) }
-        pagesCache[chapter.url] = pages
-        return pages
-    }
+        }.withFailureLog("列表/章节解析失败")
 
-    private suspend fun fetchList(src: ContentSource, url: String, rules: RuleSet, cacheKey: String): List<ComicInfo> {
-        val ctx = engine.fetchCtx(url, src.charset)
-        val items = parseItems(ctx, rules, src.id)
-        if (items.isNotEmpty()) listCache[cacheKey] = items
-        return items
-    }
-
-    private suspend fun parseItems(ctx: RuleEngine.Ctx, rules: RuleSet, sourceId: String): List<ComicInfo> =
-        engine.evalNodes(rules.list, ctx).mapNotNull { node ->
-            val name = engine.evalString(rules.name, node)
-            if (name.isBlank()) return@mapNotNull null
-            val id = engine.evalUrl(rules.detailUrl, node).ifBlank { name }
-            ComicInfo(
-                sourceId = sourceId, id = id, name = name,
-                author = engine.evalString(rules.author, node),
-                cover = engine.evalUrl(rules.cover, node).ifBlank { picsumCover(id) },
-                intro = engine.evalString(rules.intro, node),
+        val error = outcome.exceptionOrNull()
+        if (error != null) {
+            return ResultState.Fallback(
+                BuiltinData.comicPages(comic),
+                DataFailure.from(error, "列表/章节解析失败"),
             )
         }
+        val pages = outcome.getOrThrow()
+        if (pages.isEmpty()) {
+            return ResultState.Fallback(BuiltinData.comicPages(comic), DataFailure.empty(channel, "页图解析"))
+        }
+        pagesCache.put(chapter.url, pages)
+        return ResultState.Success(pages)
+    }
+
+    private fun defaultChapter(sourceId: String, comic: ComicInfo): ComicChapter =
+        ComicChapter(0, "全一话", findSource(sourceId)?.baseUrl?.takeIf { it.isNotBlank() } ?: comic.id)
+
+    private suspend fun enrichCached(cached: ComicInfo, sourceId: String): ComicInfo {
+        val src = sources.byId(sourceId) ?: return cached
+        val dr = src.comic?.detail ?: return cached
+        return runCatching {
+            val ctx = engine.fetchCtx(cached.id, src.charset)
+            cached.copy(
+                name = engine.evalString(dr.name, ctx).ifBlank { cached.name },
+                intro = engine.evalString(dr.intro, ctx).ifBlank { cached.intro },
+                cover = engine.evalUrl(dr.cover, ctx).ifBlank { cached.cover },
+            )
+        }.withFailureLog("缓存补全详情失败").getOrDefault(cached)
+    }
 }
 
 // ================================ 视频 ================================
 
 class VideosRepository(
     private val http: Http,
-    private val engine: RuleEngine,
+    engine: RuleEngine,
     private val sources: SourceManager,
-) {
-    internal val listCache = mutableMapOf<String, List<VideoInfo>>()
+) : BaseRepository<VideoInfo>(engine, { id -> sources.byId(id) }) {
 
-    suspend fun explore(sourceId: String, groupIndex: Int): List<VideoInfo> {
-        val src = sources.byId(sourceId) ?: return BuiltinData.videos
-        val group = src.video?.explores?.getOrNull(groupIndex) ?: return BuiltinData.videos
-        return runCatching { fetchList(src, group.url, group.rules, "$sourceId:explore$groupIndex") }
-            .getOrNull()?.takeIf { it.isNotEmpty() } ?: BuiltinData.videos
+    override val channel: String = "视频"
+
+    override fun fallbackList(): List<VideoInfo> = BuiltinData.videos
+
+    override fun itemId(item: VideoInfo): String = item.id
+
+    override fun exploreGroups(src: ContentSource): List<ExploreGroup> = src.video?.explores.orEmpty()
+
+    override fun searchRules(src: ContentSource): SearchRules? = src.video?.search
+
+    override fun matchesKey(item: VideoInfo, key: String): Boolean = item.name.contains(key, true)
+
+    override suspend fun parseItems(
+        ctx: RuleEngine.Ctx,
+        rules: RuleSet,
+        sourceId: String,
+    ): List<VideoInfo> = engine.evalNodes(rules.list, ctx).mapNotNull { node ->
+        val name = engine.evalString(rules.name, node)
+        if (name.isBlank()) return@mapNotNull null
+        val id = engine.evalUrl(rules.detailUrl, node).ifBlank { name }
+        VideoInfo(
+            sourceId = sourceId, id = id, name = name,
+            cover = engine.evalUrl(rules.cover, node).ifBlank { picsumCover(id, 480, 270) },
+            intro = engine.evalString(rules.intro, node),
+            duration = engine.evalString(rules.extra1, node),
+            views = engine.evalString(rules.extra2, node),
+            playUrl = engine.evalUrl(rules.playUrl, node),
+        )
     }
 
-    suspend fun search(sourceId: String, key: String): List<VideoInfo> {
-        val src = sources.byId(sourceId) ?: return BuiltinData.videos
-        val search = src.video?.search ?: return BuiltinData.videos
-        return runCatching {
-            val url = engine.buildUrl(search.urlTemplate, mapOf("key" to key, "page" to "1"))
-            val ctx = engine.fetchCtx(url, src.charset)
-            var items = parseItems(ctx, search.rules, sourceId)
-            if (search.clientFilter) items = items.filter { it.name.contains(key, true) }
-            items
-        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: BuiltinData.videos.filter { it.name.contains(key, true) }
-            .ifEmpty { BuiltinData.videos }
-    }
+    private fun builtinDetail(videoId: String): VideoInfo =
+        BuiltinData.videoById(videoId) ?: BuiltinData.videos.first()
 
-    suspend fun detail(sourceId: String, videoId: String): VideoInfo {
-        listCache.values.flatten().firstOrNull { it.id == videoId }?.let { return it }
-        val src = sources.byId(sourceId)
-        val rules = src?.video?.explores?.firstOrNull()?.rules
-        if (src != null && rules != null) {
-            runCatching {
+    suspend fun detail(sourceId: String, videoId: String): VideoInfo =
+        detailResult(sourceId, videoId).valueOr(builtinDetail(videoId))
+
+    suspend fun detailResult(sourceId: String, videoId: String): ResultState<VideoInfo> {
+        val cached = findCached(videoId)
+        if (cached != null) return ResultState.Success(cached)
+
+        val src = findSource(sourceId)
+        if (src != null && src.video?.explores?.isNotEmpty() == true) {
+            val outcome = runCatching {
                 src.video?.explores?.forEach { group ->
                     val ctx = engine.fetchCtx(group.url, src.charset)
-                    parseItems(ctx, group.rules, src.id).firstOrNull { it.id == videoId }?.let { return it }
+                    parseItems(ctx, group.rules, src.id).firstOrNull { it.id == videoId }
+                        ?.let { return@runCatching it }
                 }
+                null
+            }.withFailureLog("视频详情遍历源失败")
+
+            val error = outcome.exceptionOrNull()
+            if (error != null) {
+                return ResultState.Fallback(builtinDetail(videoId), DataFailure.from(error, "视频详情遍历源失败"))
             }
+            val found = outcome.getOrNull()
+            if (found != null) return ResultState.Success(found)
         }
-        return BuiltinData.videoById(videoId) ?: BuiltinData.videos.first()
+        return ResultState.Fallback(builtinDetail(videoId), DataFailure.missingRule(channel, sourceId))
     }
-
-    private suspend fun fetchList(src: ContentSource, url: String, rules: RuleSet, cacheKey: String): List<VideoInfo> {
-        val ctx = engine.fetchCtx(url, src.charset)
-        val items = parseItems(ctx, rules, src.id)
-        if (items.isNotEmpty()) listCache[cacheKey] = items
-        return items
-    }
-
-    private suspend fun parseItems(ctx: RuleEngine.Ctx, rules: RuleSet, sourceId: String): List<VideoInfo> =
-        engine.evalNodes(rules.list, ctx).mapNotNull { node ->
-            val name = engine.evalString(rules.name, node)
-            if (name.isBlank()) return@mapNotNull null
-            val id = engine.evalUrl(rules.detailUrl, node).ifBlank { name }
-            VideoInfo(
-                sourceId = sourceId, id = id, name = name,
-                cover = engine.evalUrl(rules.cover, node).ifBlank { picsumCover(id, 480, 270) },
-                intro = engine.evalString(rules.intro, node),
-                duration = engine.evalString(rules.extra1, node),
-                views = engine.evalString(rules.extra2, node),
-                playUrl = engine.evalUrl(rules.playUrl, node),
-            )
-        }
 }
 
 // ================================ 直播 ================================
 
 class LivesRepository(
     private val http: Http,
-    private val engine: RuleEngine,
+    engine: RuleEngine,
     private val sources: SourceManager,
-) {
-    internal val listCache = mutableMapOf<String, List<LiveRoomInfo>>()
+) : BaseRepository<LiveRoomInfo>(engine, { id -> sources.byId(id) }) {
 
-    suspend fun explore(sourceId: String, groupIndex: Int): List<LiveRoomInfo> {
-        val src = sources.byId(sourceId) ?: return BuiltinData.liveRooms
-        val group = src.live?.explores?.getOrNull(groupIndex) ?: return BuiltinData.liveRooms
-        return runCatching { fetchList(src, group.url, group.rules, "$sourceId:explore$groupIndex") }
-            .getOrNull()?.takeIf { it.isNotEmpty() } ?: BuiltinData.liveRooms
+    override val channel: String = "直播"
+
+    override fun fallbackList(): List<LiveRoomInfo> = BuiltinData.liveRooms
+
+    override fun itemId(item: LiveRoomInfo): String = item.id
+
+    override fun exploreGroups(src: ContentSource): List<ExploreGroup> = src.live?.explores.orEmpty()
+
+    override fun searchRules(src: ContentSource): SearchRules? = src.live?.search
+
+    override fun matchesKey(item: LiveRoomInfo, key: String): Boolean =
+        item.name.contains(key, true) || item.category.contains(key, true)
+
+    /** 保持 M1 行为：兜底搜索仅按房间名过滤。 */
+    override fun fallbackSearch(key: String): List<LiveRoomInfo> =
+        fallbackList().filter { it.name.contains(key, true) }.ifEmpty { fallbackList() }
+
+    override suspend fun parseItems(
+        ctx: RuleEngine.Ctx,
+        rules: RuleSet,
+        sourceId: String,
+    ): List<LiveRoomInfo> = engine.evalNodes(rules.list, ctx).mapNotNull { node ->
+        val name = engine.evalString(rules.name, node)
+        if (name.isBlank()) return@mapNotNull null
+        val id = engine.evalUrl(rules.detailUrl, node).ifBlank { name }
+        LiveRoomInfo(
+            sourceId = sourceId, id = id, name = name,
+            cover = engine.evalUrl(rules.cover, node).ifBlank { picsumCover(id, 480, 270) },
+            viewers = engine.evalString(rules.extra1, node),
+            category = engine.evalString(rules.intro, node),
+            streamUrl = engine.evalUrl(rules.playUrl, node).ifBlank { id },
+        )
     }
 
-    suspend fun search(sourceId: String, key: String): List<LiveRoomInfo> {
-        val src = sources.byId(sourceId) ?: return BuiltinData.liveRooms
-        val search = src.live?.search ?: return BuiltinData.liveRooms
-        return runCatching {
-            val url = engine.buildUrl(search.urlTemplate, mapOf("key" to key, "page" to "1"))
-            val ctx = engine.fetchCtx(url, src.charset)
-            var items = parseItems(ctx, search.rules, sourceId)
-            if (search.clientFilter) items = items.filter { it.name.contains(key, true) || it.category.contains(key, true) }
-            items
-        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: BuiltinData.liveRooms.filter { it.name.contains(key, true) }
-            .ifEmpty { BuiltinData.liveRooms }
-    }
+    private fun builtinRoom(roomId: String): LiveRoomInfo =
+        BuiltinData.liveById(roomId) ?: BuiltinData.liveRooms.first()
 
-    suspend fun room(sourceId: String, roomId: String): LiveRoomInfo {
-        listCache.values.flatten().firstOrNull { it.id == roomId }?.let { return it }
-        val src = sources.byId(sourceId)
-        if (src != null) {
-            runCatching {
+    suspend fun room(sourceId: String, roomId: String): LiveRoomInfo =
+        roomResult(sourceId, roomId).valueOr(builtinRoom(roomId))
+
+    suspend fun roomResult(sourceId: String, roomId: String): ResultState<LiveRoomInfo> {
+        val cached = findCached(roomId)
+        if (cached != null) return ResultState.Success(cached)
+
+        val src = findSource(sourceId)
+        if (src != null && src.live?.explores?.isNotEmpty() == true) {
+            val outcome = runCatching {
                 src.live?.explores?.forEach { group ->
                     val ctx = engine.fetchCtx(group.url, src.charset)
-                    parseItems(ctx, group.rules, src.id).firstOrNull { it.id == roomId }?.let { return it }
+                    parseItems(ctx, group.rules, src.id).firstOrNull { it.id == roomId }
+                        ?.let { return@runCatching it }
                 }
+                null
+            }.withFailureLog("直播间遍历源失败")
+
+            val error = outcome.exceptionOrNull()
+            if (error != null) {
+                return ResultState.Fallback(builtinRoom(roomId), DataFailure.from(error, "直播间遍历源失败"))
             }
+            val found = outcome.getOrNull()
+            if (found != null) return ResultState.Success(found)
         }
-        return BuiltinData.liveById(roomId) ?: BuiltinData.liveRooms.first()
+        return ResultState.Fallback(builtinRoom(roomId), DataFailure.missingRule(channel, sourceId))
     }
-
-    private suspend fun fetchList(src: ContentSource, url: String, rules: RuleSet, cacheKey: String): List<LiveRoomInfo> {
-        val ctx = engine.fetchCtx(url, src.charset)
-        val items = parseItems(ctx, rules, src.id)
-        if (items.isNotEmpty()) listCache[cacheKey] = items
-        return items
-    }
-
-    private suspend fun parseItems(ctx: RuleEngine.Ctx, rules: RuleSet, sourceId: String): List<LiveRoomInfo> =
-        engine.evalNodes(rules.list, ctx).mapNotNull { node ->
-            val name = engine.evalString(rules.name, node)
-            if (name.isBlank()) return@mapNotNull null
-            val id = engine.evalUrl(rules.detailUrl, node).ifBlank { name }
-            LiveRoomInfo(
-                sourceId = sourceId, id = id, name = name,
-                cover = engine.evalUrl(rules.cover, node).ifBlank { picsumCover(id, 480, 270) },
-                viewers = engine.evalString(rules.extra1, node),
-                category = engine.evalString(rules.intro, node),
-                streamUrl = engine.evalUrl(rules.playUrl, node).ifBlank { id },
-            )
-        }
 }

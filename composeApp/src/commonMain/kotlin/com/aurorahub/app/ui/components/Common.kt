@@ -2,6 +2,7 @@ package com.aurorahub.app.ui.components
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,8 +74,54 @@ fun LoadingBox(message: String = "加载中…") {
     }
 }
 
+/**
+ * 统一错误态（R06）。
+ *
+ * [compact] = true 时在列表页以横幅形式嵌入，不遮挡已有内容；
+ * [demoData] = true 表示当前列表来自 BuiltinData 兜底，必须显示「演示数据」角标。
+ * 原有两参数调用方式完全兼容。
+ */
 @Composable
-fun ErrorBox(message: String = "加载失败，源不可达", onRetry: (() -> Unit)? = null) {
+fun ErrorBox(
+    message: String = "加载失败，源不可达",
+    onRetry: (() -> Unit)? = null,
+    demoData: Boolean = false,
+    compact: Boolean = false,
+) {
+    if (compact) {
+        Row(
+            Modifier.fillMaxWidth().background(
+                MaterialTheme.colorScheme.errorContainer,
+                RoundedCornerShape(10.dp),
+            ).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                if (demoData) "演示数据" else "!",
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                message,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                maxLines = 2,
+            )
+            onRetry?.let {
+                Text(
+                    "重试",
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.clickable(onClick = it).padding(horizontal = 4.dp),
+                )
+            }
+        }
+        return
+    }
+
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -87,6 +134,10 @@ fun ErrorBox(message: String = "加载失败，源不可达", onRetry: (() -> Un
             Text("!", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
+        if (demoData) {
+            Text("演示数据", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+        }
         Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         onRetry?.let {
             Spacer(Modifier.height(16.dp))

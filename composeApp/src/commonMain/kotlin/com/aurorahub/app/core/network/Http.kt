@@ -1,5 +1,6 @@
 package com.aurorahub.app.core.network
 
+import com.aurorahub.app.core.log.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
@@ -24,13 +25,19 @@ class Http {
 
     suspend fun getBytes(url: String, referer: String? = null, timeoutMs: Long = 20_000): ByteArray {
         if (url.startsWith(DATA_PREFIX)) return url.removePrefix(DATA_PREFIX).encodeToByteArray()
-        val response: HttpResponse = client.get(url) {
-            header(HttpHeaders.UserAgent, UA)
-            header(HttpHeaders.Accept, "*/*")
-            header(HttpHeaders.AcceptLanguage, "zh-CN,zh;q=0.9")
-            referer?.let { header("Referer", it) }
+        // 记录网络异常后继续抛出，由仓储层既有 runCatching 兜底，保持原行为不变
+        return try {
+            val response: HttpResponse = client.get(url) {
+                header(HttpHeaders.UserAgent, UA)
+                header(HttpHeaders.Accept, "*/*")
+                header(HttpHeaders.AcceptLanguage, "zh-CN,zh;q=0.9")
+                referer?.let { header("Referer", it) }
+            }
+            response.readBytes()
+        } catch (e: Exception) {
+            Log.e("HTTP 抓取失败 url=$url referer=$referer timeoutMs=$timeoutMs", e)
+            throw e
         }
-        return response.readBytes()
     }
 
     suspend fun getText(url: String, charset: String = "UTF-8", referer: String? = null): String {

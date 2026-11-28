@@ -26,93 +26,105 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.aurorahub.app.core.data.VideosRepository
-import com.aurorahub.app.core.data.model.MediaHistoryItem
 import com.aurorahub.app.core.data.model.VideoInfo
 import com.aurorahub.app.core.player.PlayerState
 import com.aurorahub.app.core.player.PlayerSurface
-import com.aurorahub.app.core.store.LocalStore
 import com.aurorahub.app.ui.components.CoverImage
+import com.aurorahub.app.ui.components.ErrorBox
 import com.aurorahub.app.ui.components.LoadingBox
 import com.aurorahub.app.ui.components.SectionTitle
+import com.aurorahub.app.ui.feature.common.UiState
+import com.aurorahub.app.ui.feature.common.dataOrNull
+import com.aurorahub.app.ui.feature.common.errorMessage
+import com.aurorahub.app.ui.feature.common.usingFallback
 import com.aurorahub.app.ui.navigation.Routes
-import kotlin.time.Clock
-import org.koin.compose.getKoin
+import org.koin.compose.viewmodel.koinViewModel
 
 // ============================ 视频列表 ============================
 
 @Composable
 fun VideoListScreen(onNavigate: (String) -> Unit) {
-    val koin = getKoin()
-    val repo = remember { koin.get<VideosRepository>() }
-    val sources = remember { koin.get<com.aurorahub.app.core.source.SourceManager>() }
+    // M3/R07 + R08：来源/分类状态与业务编排统一由 ViewModel 驱动
+    val vm: VideoListViewModel = koinViewModel()
+    val stateValue by vm.state.collectAsState()
+    val state = stateValue
+    val sourceIndex by vm.sourceIndex.collectAsState()
+    val groupIndex by vm.groupIndex.collectAsState()
+    val groups by vm.groupNames.collectAsState()
+    val videos = state.dataOrNull().orEmpty()
 
-    val allSources = remember { sources.enabledSources().filter { it.video != null } }
-    var sourceIndex by remember { mutableStateOf(0) }
-    var videos by remember { mutableStateOf<List<VideoInfo>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-
-    val source = allSources.getOrNull(sourceIndex)
-    val groups = remember(source) { source?.video?.explores?.map { it.name } ?: emptyList() }
-
-    LaunchedEffect(sourceIndex) {
-        val s = source ?: run { loading = false; return@LaunchedEffect }
-        loading = true
-        videos = repo.explore(s.id, 0)
-        loading = false
-    }
+    LaunchedEffect(Unit) { vm.ensureLoaded() }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("视频影库", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
-        if (allSources.size > 1) {
+        if (vm.sourceNames.size > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                allSources.forEachIndexed { i, s ->
+                vm.sourceNames.forEachIndexed { i, name ->
                     Text(
-                        s.name,
+                        name,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (i == sourceIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
-                            .clickable { sourceIndex = i }
+                            .clickable { vm.selectSource(i) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
         }
+        // R08 bug2：分类 chip 点击后实际切换分类并刷新列表
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             groups.forEachIndexed { i, g ->
                 Text(
                     g,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (i == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (i == groupIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
-                        .clickable { }
+                        .clickable { vm.selectGroup(i) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }
         Spacer(Modifier.height(12.dp))
-        if (loading) {
-            LoadingBox()
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(220.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                itemsIndexed(videos) { _, v -> VideoCard(v) { onNavigate(Routes.videoDetail(v.sourceId, v.id)) } }
+        when (state) {
+            is UiState.Loading -> LoadingBox()
+            is UiState.Error, is UiState.Empty -> ErrorBox(
+                message = state.errorMessage(),
+                onRetry = { vm.reload() },
+            )
+            is UiState.Success -> {
+                if (state.usingFallback) {
+                    ErrorBox(
+                        message = state.message,
+                        onRetry = { vm.reload() },
+                        demoData = true,
+                        compact = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (videos.isEmpty()) {
+                    Text("暂无内容", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(220.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        itemsIndexed(videos) { _, v ->
+                            VideoCard(v) { onNavigate(Routes.videoDetail(v.sourceId, v.id)) }
+                        }
+                    }
+                }
             }
         }
     }
@@ -139,88 +151,100 @@ private fun VideoCard(v: VideoInfo, onClick: () -> Unit) {
 
 @Composable
 fun VideoDetailScreen(sourceId: String, videoId: String, onBack: () -> Unit, onNavigate: (String) -> Unit) {
-    val koin = getKoin()
-    val repo = remember { koin.get<VideosRepository>() }
-    val store = remember { koin.get<LocalStore>() }
-
-    var video by remember { mutableStateOf<VideoInfo?>(null) }
-    var related by remember { mutableStateOf<List<VideoInfo>>(emptyList()) }
+    val vm: VideoDetailViewModel = koinViewModel()
+    val stateValue by vm.state.collectAsState()
+    val state = stateValue
+    val isFavorite by vm.favorite.collectAsState()
+    // 播放器交互状态保留在 Composable；业务数据由 ViewModel 提供
     val playerState = remember { PlayerState() }
 
-    LaunchedEffect(sourceId, videoId) {
-        val v = repo.detail(sourceId, videoId)
-        video = v
-        related = repo.explore(sourceId, 0).filterNot { it.id == v.id }
-        store.addHistory(
-            MediaHistoryItem(
-                MediaHistoryItem.Kind.VIDEO, sourceId, v.id, v.name, v.cover,
-                Routes.videoDetail(sourceId, v.id),
-                Clock.System.now().toEpochMilliseconds(),
-            )
+    LaunchedEffect(sourceId, videoId) { vm.ensureLoaded(sourceId, videoId) }
+
+    when (state) {
+        is UiState.Loading -> LoadingBox("解析片源…")
+        is UiState.Error, is UiState.Empty -> ErrorBox(
+            message = state.errorMessage(),
+            onRetry = { vm.reload(sourceId, videoId) },
         )
-    }
+        is UiState.Success -> {
+            val detail = state.data
+            val v = detail.video
+            val related = detail.related
+            val playing by playerState.playing.collectAsState()
+            val position by playerState.positionMs.collectAsState()
+            val duration by playerState.durationMs.collectAsState()
 
-    val v = video
-    if (v == null) { LoadingBox("解析片源…"); return }
-
-    val playing by playerState.playing.collectAsState()
-    val position by playerState.positionMs.collectAsState()
-    val duration by playerState.durationMs.collectAsState()
-
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            PlayerSurface(
-                url = v.playUrl.ifBlank { videoId },
-                isLive = false,
-                poster = v.cover,
-                state = playerState,
-                modifier = Modifier.fillMaxWidth().height(260.dp),
-            )
-        }
-        item {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("< 返回", Modifier.clickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { playerState.toggle() }) {
-                        Text(if (playing) "暂停" else "播放", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            LazyColumn(Modifier.fillMaxSize()) {
+                item {
+                    PlayerSurface(
+                        url = v.playUrl.ifBlank { videoId },
+                        isLive = false,
+                        poster = v.cover,
+                        state = playerState,
+                        modifier = Modifier.fillMaxWidth().height(260.dp),
+                    )
+                }
+                item {
+                    Column(Modifier.padding(16.dp)) {
+                        if (state.usingFallback || detail.relatedFallback) {
+                            ErrorBox(
+                                message = state.message.ifBlank { detail.relatedMessage },
+                                onRetry = { vm.reload(sourceId, videoId) },
+                                demoData = true,
+                                compact = true,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("< 返回", Modifier.clickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.weight(1f))
+                            // R08：收藏状态由 ViewModel 从 LocalStore StateFlow 映射
+                            Text(
+                                if (isFavorite) "★ 已收藏" else "☆ 收藏",
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable { vm.toggleFavorite() }.padding(horizontal = 8.dp),
+                            )
+                            IconButton(onClick = { playerState.toggle() }) {
+                                Text(if (playing) "暂停" else "播放", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(v.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(4.dp))
+                        Text("${v.views.ifBlank { "—" }} 播放 · ${v.duration}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        if (!playerState.simulated.value && duration > 0) {
+                            Slider(
+                                value = position.toFloat().coerceIn(0f, duration.toFloat()),
+                                onValueChange = { playerState.seekTo(it.toLong()) },
+                                valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
+                            )
+                            Text(
+                                "${formatTime(position)} / ${formatTime(duration)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(v.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        SectionTitle("相关推荐")
                     }
                 }
-                Text(v.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
-                Text("${v.views.ifBlank { "—" }} 播放 · ${v.duration}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                if (!playerState.simulated.value && duration > 0) {
-                    Slider(
-                        value = position.toFloat().coerceIn(0f, duration.toFloat()),
-                        onValueChange = { playerState.seekTo(it.toLong()) },
-                        valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
-                    )
-                    Text(
-                        "${formatTime(position)} / ${formatTime(duration)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                items(related) { r ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onNavigate(Routes.videoDetail(r.sourceId, r.id)) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CoverImage(r.cover, r.name, Modifier.height(70.dp).aspectRatio(16f / 9f))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(r.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${r.views.ifBlank { "—" }} 播放 · ${r.duration}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(v.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                SectionTitle("相关推荐")
+                item { Spacer(Modifier.height(20.dp)) }
             }
         }
-        items(related) { r ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onNavigate(Routes.videoDetail(r.sourceId, r.id)) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                CoverImage(r.cover, r.name, Modifier.height(70.dp).aspectRatio(16f / 9f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(r.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${r.views.ifBlank { "—" }} 播放 · ${r.duration}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        item { Spacer(Modifier.height(20.dp)) }
     }
 }
 

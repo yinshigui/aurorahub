@@ -7,8 +7,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.aurorahub.app.core.log.Log
 
 fun main() {
+    // 显式 JVM 参数 -Daurorahub.debug=true 才开启全量日志，默认 Release 级别收敛
+    Log.install(debug = System.getProperty("aurorahub.debug") == "true")
     // 沙箱/受限网络环境：由环境变量注入 JVM 代理（OkHttp 默认 ProxySelector 会读取这些属性）
     proxyFromEnv()
     application {

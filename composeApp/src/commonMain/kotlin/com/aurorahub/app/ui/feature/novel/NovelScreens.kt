@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
@@ -29,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -219,26 +221,36 @@ fun NovelDetailScreen(sourceId: String, bookId: String, onBack: () -> Unit, onNa
             val detail = state.data
             val b = detail.book
             val toc = detail.toc
-            Column(Modifier.fillMaxSize()) {
-                AuroraTopBar(
-                    title = b.name,
-                    onBack = onBack,
-                    actions = {
-                        val snackbar = LocalAuroraSnackbar.current
-                        val scope = rememberCoroutineScope()
-                        IconButton(onClick = {
-                            vm.toggleFavorite()
-                            scope.launch { snackbar?.showSnackbar(if (isFavorite) "已取消收藏" else "已加入收藏") }
-                        }) {
-                            Icon(
-                                if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = if (isFavorite) "取消收藏" else "收藏",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    },
-                )
-                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            Scaffold(
+                topBar = {
+                    AuroraTopBar(
+                        title = b.name,
+                        onBack = onBack,
+                        actions = {
+                            val snackbar = LocalAuroraSnackbar.current
+                            val scope = rememberCoroutineScope()
+                            IconButton(onClick = {
+                                vm.toggleFavorite()
+                                scope.launch { snackbar?.showSnackbar(if (isFavorite) "已取消收藏" else "已加入收藏") }
+                            }) {
+                                Icon(
+                                    if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                    contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                    )
+                },
+                // 外层 App.kt Scaffold 已消费 systemBars，内层不再叠加
+                contentWindowInsets = WindowInsets(0),
+            ) { innerPadding ->
+                LazyColumn(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(horizontal = 16.dp),
+                ) {
                     item {
                         if (state.usingFallback || detail.tocFallback) {
                             ErrorBox(
@@ -307,33 +319,46 @@ fun NovelReaderScreen(sourceId: String, bookId: String, chapterIndex: Int, onBac
     val bg = readerThemes[settings.themeIndex.coerceIn(0, readerThemes.lastIndex)].first
     val fg = readerThemes[settings.themeIndex.coerceIn(0, readerThemes.lastIndex)].second
 
-    Column(Modifier.fillMaxSize().background(bg)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("<", style = MaterialTheme.typography.titleLarge, color = fg, modifier = Modifier.auroraClickable(onClick = onBack).padding(horizontal = 8.dp))
-            Text(
-                data?.content?.title ?: data?.toc?.getOrNull(data.chapterIndex)?.title ?: "加载中",
-                style = MaterialTheme.typography.bodyMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text("目录", color = fg, modifier = Modifier.auroraClickable {
-                if (data != null) showToc = !showToc
-            })
-            Spacer(Modifier.width(12.dp))
-            Text("设置", color = fg, modifier = Modifier.auroraClickable {
-                showSettings = !showSettings
-                if (showSettings) showToc = false
-            })
-        }
-        if (showToc && data != null) {
-            ReaderTocPanel(data.toc, data.chapterIndex, fg, bg, onPick = { idx ->
-                showToc = false
-                vm.selectChapter(idx)
-            })
-        }
-        if (showSettings) {
-            ReaderSettingsPanel(settings, fg, bg) { newSettings -> vm.updateSettings(newSettings) }
-        }
-        Box(Modifier.weight(1f)) {
+    Scaffold(
+        topBar = {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("<", style = MaterialTheme.typography.titleLarge, color = fg, modifier = Modifier.auroraClickable(onClick = onBack).padding(horizontal = 8.dp))
+                Text(
+                    data?.content?.title ?: data?.toc?.getOrNull(data.chapterIndex)?.title ?: "加载中",
+                    style = MaterialTheme.typography.bodyMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("目录", color = fg, modifier = Modifier.auroraClickable {
+                    if (data != null) showToc = !showToc
+                })
+                Spacer(Modifier.width(12.dp))
+                Text("设置", color = fg, modifier = Modifier.auroraClickable {
+                    showSettings = !showSettings
+                    if (showSettings) showToc = false
+                })
+            }
+        },
+        bottomBar = {
+            if (data != null) {
+                Row(
+                    Modifier.fillMaxWidth().background(bg).padding(horizontal = 24.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = {
+                        if (data.chapterIndex > 0) vm.selectChapter(data.chapterIndex - 1)
+                    }) { Text("上一章", color = fg) }
+                    Text("${data.chapterIndex + 1} / ${data.toc.size}", color = fg, style = MaterialTheme.typography.labelMedium)
+                    OutlinedButton(onClick = {
+                        if (data.chapterIndex < data.toc.size - 1) vm.selectChapter(data.chapterIndex + 1)
+                    }) { Text("下一章", color = fg) }
+                }
+            }
+        },
+        containerColor = bg,
+        contentWindowInsets = WindowInsets(0),
+    ) { innerPadding ->
+        Box(Modifier.fillMaxSize().padding(innerPadding)) {
             when {
                 state is UiState.Error || state is UiState.Empty -> ErrorBox(
                     message = state.errorMessage(),
@@ -355,20 +380,14 @@ fun NovelReaderScreen(sourceId: String, bookId: String, chapterIndex: Int, onBac
                     else PagedReader(data.content, settings, fg, bg)
                 }
             }
-        }
-        if (data != null) {
-            Row(
-                Modifier.fillMaxWidth().background(bg).padding(horizontal = 24.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(onClick = {
-                    if (data.chapterIndex > 0) vm.selectChapter(data.chapterIndex - 1)
-                }) { Text("上一章", color = fg) }
-                Text("${data.chapterIndex + 1} / ${data.toc.size}", color = fg, style = MaterialTheme.typography.labelMedium)
-                OutlinedButton(onClick = {
-                    if (data.chapterIndex < data.toc.size - 1) vm.selectChapter(data.chapterIndex + 1)
-                }) { Text("下一章", color = fg) }
+            if (showToc && data != null) {
+                ReaderTocPanel(data.toc, data.chapterIndex, fg, bg, onPick = { idx ->
+                    showToc = false
+                    vm.selectChapter(idx)
+                })
+            }
+            if (showSettings) {
+                ReaderSettingsPanel(settings, fg, bg) { newSettings -> vm.updateSettings(newSettings) }
             }
         }
     }

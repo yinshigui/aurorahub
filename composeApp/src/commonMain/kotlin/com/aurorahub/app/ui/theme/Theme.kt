@@ -200,8 +200,14 @@ fun AuroraTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
+    val colorScheme = if (darkTheme) DarkColors else LightColors
+    SystemBarLaurels(
+        statusBarColor = colorScheme.background,
+        navigationBarColor = colorScheme.background,
+        darkIcons = !darkTheme, // 浅色主题下用深色系统栏图标
+    )
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = colorScheme,
         typography = AuroraTypography,
         shapes = AuroraShapes,
         content = content,

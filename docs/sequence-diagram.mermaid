@@ -1,0 +1,45 @@
+sequenceDiagram
+    actor U as 用户
+    participant App as App.kt/NavHost
+    participant Screen as NovelDetailScreen
+    participant Repo as NovelRepository
+    participant SM as SourceManager
+    participant RE as RuleEngine
+    participant HTTP as Http
+    participant Store as LocalStore
+
+    U->>App: 点击小说卡片 (Routes.novelDetail)
+    App->>Screen: 组合 NovelDetailArgs(sourceId,bookId)
+    Screen->>Repo: detail(sourceId, bookId)
+    Repo->>Repo: cachedBook(bookId) 查内存 listCache
+    alt 命中缓存
+        Repo->>Repo: enrich(cached) 补全详情
+    else 未命中
+        Repo->>SM: byId(sourceId)
+        SM-->>Repo: ContentSource(含 novel.detail 规则)
+        Repo->>RE: fetchCtx(bookId, charset)
+        RE->>HTTP: getBytes(url, referer)
+        HTTP-->>RE: ByteArray
+        RE->>RE: decodeBytes + ctxFrom 识别 JSON/HTML
+        RE-->>Repo: Ctx
+        Repo->>RE: evalString/evalUrl(name/author/cover/intro)
+        RE-->>Repo: 字段值
+    end
+    alt 解析异常/源不可达
+        Repo->>Repo: runCatching.getOrElse → BuiltinData.novelById()
+    end
+    Repo-->>Screen: BookInfo
+    Screen->>Repo: toc(sourceId, book)
+    Repo-->>Screen: List~ChapterInfo~ (tocCache / 兜底)
+    Screen->>Store: addHistory(MediaHistoryItem)
+    Store->>Store: 更新 _history StateFlow + 写 history.json
+    Screen-->>U: 渲染详情与目录
+
+    U->>App: 点击「开始阅读」
+    App->>Screen: 组合 NovelReaderScreen(chapterIndex)
+    Screen->>Repo: content(sourceId, book, chapter)
+    Repo->>RE: fetchCtx(chapter.url) + evalStrings(contentList)
+    RE-->>Repo: paragraphs（含最多 3 页分页跟随）
+    Repo-->>Screen: NovelChapterContent
+    Screen->>Store: setProgress("novel:sourceId:id", idx)
+    Screen-->>U: PagedReader/VerticalReader 渲染正文

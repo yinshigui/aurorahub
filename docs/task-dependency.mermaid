@@ -1,0 +1,37 @@
+graph LR
+    T01["T01 分层基线与依赖约束<br/>P0·M1"] --> T02["T02 CI矩阵与质量门禁<br/>P0·M1"]
+    T01 --> T03["T03 日志/可观测性<br/>P1·M1"]
+    T02 --> T04["T04 仓储重构+缓存<br/>P0·M2"]
+    T02 --> T05["T05 规则引擎加固<br/>P0·M2"]
+    T04 --> T06["T06 结果模型+错误可见<br/>P1·M2"]
+    T05 --> T06
+    T06 --> T07["T07 引入ViewModel层<br/>P1·M3"]
+    T07 --> T08["T08 交互缺口补齐<br/>P1·M3"]
+    T06 --> T09["T09 源系统增强+合规<br/>P2·M3"]
+    T03 --> T10["T10 平台差异收口<br/>P1·M4"]
+    T04 --> T11["T11 存储层演进<br/>P2·M4"]
+    T04 --> T12["T12 测试体系补全<br/>P1·M4"]
+    T05 --> T12
+    T07 --> T12
+    T07 --> T13["T13 性能体验+发布准备<br/>P2·M4"]
+    T12 --> T13
+
+    subgraph M1["里程碑 M1·架构治理"]
+        T01;T02;T03
+    end
+    subgraph M2["里程碑 M2·核心加固"]
+        T04;T05;T06
+    end
+    subgraph M3["里程碑 M3·业务完善"]
+        T07;T08;T09
+    end
+    subgraph M4["里程碑 M4·质量平台"]
+        T10;T11;T12;T13
+    end
+
+    classDef p0 fill:#E11D48,color:#fff
+    classDef p1 fill:#F59E0B,color:#000
+    classDef p2 fill:#9AA3B5,color:#000
+    class T01,T02,T04,T05 p0
+    class T03,T06,T07,T08,T10,T12 p1
+    class T09,T11,T13 p2

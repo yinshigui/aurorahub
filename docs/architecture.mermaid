@@ -1,0 +1,52 @@
+graph TD
+    subgraph L5["L5 应用装配层"]
+        APP["App.kt<br/>KoinApplication/Theme/NavHost"]
+        ENTRY["平台入口<br/>MainActivity/Main/Swift壳"]
+    end
+    subgraph L4["L4 UI 层（无 ViewModel）"]
+        FEAT["ui/feature/*<br/>home/discover/mine/novel<br/>comic/video/live"]
+        UICOMP["ui/components·theme·navigation"]
+    end
+    subgraph L3["L3 领域与数据层"]
+        REPO["core/data<br/>4*Repository·model·BuiltinData"]
+        SOURCE["core/source<br/>SourceManager·BuiltinSources·rule/*"]
+        STORE["core/store<br/>LocalStore"]
+    end
+    subgraph L2["L2 基础设施层"]
+        HTTP["core/network<br/>Http·UrlResolver"]
+        DI["core/di AppModule"]
+    end
+    subgraph L1["L1 平台抽象层 expect/actual"]
+        PLAT["AppDirs·CharsetDecode<br/>PlayerSurface·LocalStorageFS"]
+    end
+
+    ENTRY --> APP
+    APP --> FEAT
+    APP --> DI
+    FEAT --> UICOMP
+    FEAT -->|"getKoin().get"| REPO
+    FEAT -->|"getKoin().get"| STORE
+    FEAT -->|"getKoin().get"| SOURCE
+    REPO --> SOURCE
+    REPO --> HTTP
+    REPO --> STORE
+    SOURCE --> STORE
+    SOURCE --> HTTP
+    HTTP --> PLAT
+    STORE --> PLAT
+    FEAT -.->|"PlayerSurface"| PLAT
+    DI -.->|"装配单例"| REPO
+    DI -.-> SOURCE
+    DI -.-> STORE
+    DI -.-> HTTP
+
+    classDef l5 fill:#7C6BFF,color:#fff
+    classDef l4 fill:#22D3EE,color:#000
+    classDef l3 fill:#FF7EB6,color:#000
+    classDef l2 fill:#F59E0B,color:#000
+    classDef l1 fill:#9AA3B5,color:#000
+    class APP,ENTRY l5
+    class FEAT,UICOMP l4
+    class REPO,SOURCE,STORE l3
+    class HTTP,DI l2
+    class PLAT l1

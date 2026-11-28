@@ -1,0 +1,129 @@
+classDiagram
+    class App {
+        +@Composable App()
+    }
+    class AppModule {
+        +Module appModule
+    }
+    class Http {
+        +HttpClient client
+        +getBytes(url, referer, timeoutMs) ByteArray
+        +getText(url, charset, referer) String
+        +decodeBytes(bytes, charset) String~expect~
+    }
+    class UrlResolver {
+        +resolve(baseUrl, ref) String
+    }
+    class RuleEngine {
+        -Http http
+        +Ctx(element, json, baseUrl)
+        +fetchCtx(url, charset, referer) Ctx
+        +ctxFrom(text, url) Ctx
+        +evalString(rule, ctx, vars) String
+        +evalNodes(rule, ctx) List~Ctx~
+        +evalStrings(rule, ctx, vars) List~String~
+        +evalUrl(rule, ctx, vars) String
+        +buildUrl(template, vars) String
+    }
+    class JsonPathLite {
+        +query(root, path) List~JsonElement~
+        +str(el) String
+    }
+    class HtmlSelect {
+        +parse(html) Document
+        +select(root, chain) List~Element~
+        +evaluate(el, op, baseUrl) String
+    }
+    class ContentSource {
+        +String id
+        +String name
+        +String baseUrl
+        +String charset
+        +Boolean enabled
+        +NovelSource? novel
+        +ComicSource? comic
+        +VideoSource? video
+        +LiveSource? live
+    }
+    class SourceManager {
+        -LocalStore store
+        +Flow~List~ContentSource~~ sourcesFlow
+        +enabledSources() List~ContentSource~
+        +byId(id) ContentSource?
+        +firstNovel/Comic/Video/Live() ContentSource?
+    }
+    class BuiltinSources {
+        +List~ContentSource~ all
+    }
+    class LocalStore {
+        -FileSystem fs
+        -String baseDir
+        +StateFlow~List~MediaHistoryItem~~ history
+        +StateFlow~List~MediaHistoryItem~~ favorites
+        +StateFlow~Map~String,Int~~ progress
+        +StateFlow~ReaderSettings~ readerSettings
+        +StateFlow~List~ContentSource~~ customSources
+        +StateFlow~Set~String~~ disabledSourceIds
+        +addHistory/clearHistory()
+        +toggleFavorite/isFavorite()
+        +setProgress/getProgress()
+        +addCustomSource/removeCustomSource()
+    }
+    class Repository {
+        <<abstract 概念>>
+        +explore/search/detail/toc/content()
+        -mutableMapOf 内存缓存
+    }
+    class NovelRepository
+    class ComicsRepository
+    class VideosRepository
+    class LivesRepository
+    class BuiltinData {
+        +novels/comics/videos/liveRooms
+        +novelById/comicById/videoById/liveById()
+    }
+    class PlayerState {
+        +StateFlow~Boolean~ playing
+        +StateFlow~Long~ positionMs
+        +StateFlow~Long~ durationMs
+        +StateFlow~Boolean~ simulated
+        +seekHandler
+        +toggle()/seekTo()/update()
+    }
+    class PlayerSurface {
+        <<expect/actual @Composable>>
+        +PlayerSurface(url,isLive,poster,state,modifier)
+    }
+    class SimulatedPlayer {
+        +@Composable SimulatedPlayer()
+    }
+    class MediaHistoryItem {
+        +Kind kind
+        +String sourceId
+        +String id
+        +String detailRoute
+        +Long timestamp
+    }
+
+    App --> AppModule : 装配
+    AppModule --> Http
+    AppModule --> RuleEngine
+    AppModule --> LocalStore
+    AppModule --> SourceManager
+    AppModule --> Repository
+    Http --> RuleEngine : 提供字节
+    Http ..> UrlResolver : 使用
+    RuleEngine --> JsonPathLite
+    RuleEngine --> HtmlSelect
+    RuleEngine --> UrlResolver
+    SourceManager --> LocalStore
+    SourceManager --> BuiltinSources
+    Repository --> Http
+    Repository --> RuleEngine
+    Repository --> SourceManager
+    Repository --> BuiltinData : 失败兜底
+    Repository --> MediaHistoryItem : 产出模型
+    LocalStore --> MediaHistoryItem : 持久化
+    LocalStore --> ContentSource : 持久化自定义源
+    PlayerSurface --> PlayerState
+    PlayerSurface ..> SimulatedPlayer : 平台无解码器时降级

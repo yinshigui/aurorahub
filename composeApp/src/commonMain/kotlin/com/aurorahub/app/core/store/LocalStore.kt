@@ -14,6 +14,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okio.FileSystem
 import okio.Path.Companion.toPath
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 本地存储：收藏 / 历史 / 阅读进度 / 阅读器设置 / 自定义源 / 源启停。
@@ -25,6 +27,16 @@ import okio.Path.Companion.toPath
  * 3. 写失败（含 Wasm localStorage 超限）记录日志并暴露 [storageWarning] 供 UI 提示。
  */
 class LocalStore(private val fs: FileSystem, baseDir: String) {
+
+    private companion object {
+        /**
+         * 多线程端写锁等待安全网，只用于「持锁线程异常退出」等极端场景。
+         * 正常 30–50 协程并发远低于此值；重入由 owner token 精确判定，不依赖超时。
+         */
+        val WRITE_WAIT_TIMEOUT = 5_000.milliseconds
+        /** 每 1024 次 CAS 检查一次时间，避免高频 Clock 调用拖慢正常并发。 */
+        const val TIME_CHECK_INTERVAL = 1_024
+    }
 
     private val dir = (baseDir + "/store").toPath()
     // encodeDefaults=true：保证 StoredPayload.version 即使等于默认值也会落盘，
@@ -55,25 +67,64 @@ class LocalStore(private val fs: FileSystem, baseDir: String) {
     val storageWarning: StateFlow<String?> = _storageWarning.asStateFlow()
 
     /**
-     * 跨端同步临界区。
+     * 跨端同步临界区（CAS 锁 + 重入/超时保护）。
      *
      * 为什么不直接用 `Mutex.lock()`：本类的公开方法全部是同步函数，且 commonMain 必须
      * 兼容 Wasm（无 runBlocking / 无 Thread）；把方法改成 suspend 会波及所有 UI 调用点。
-     * AtomicInt CAS 自旋锁在 JVM/Native/Wasm 均为 stdlib API，写入临界区极短（一次 JSON
-     * 序列化 + StateFlow 赋值），不会长期占用。注意：临界区不可重入，回调（如
-     * updateReaderSettings 的 update lambda）不应再次调用本类方法。
+     *
+     * 重入保护分平台处理：
+     * - WasmJs 是单线程事件循环，同步代码块内没有其他执行流能释放锁；CAS 失败只可能是
+     *   同一调用栈重入（例如 updateReaderSettings 的 lambda 内又调用 addHistory），
+     *   因此立即抛异常，绝不永久自旋；
+     * - JVM 端用当前 Thread 对象作为 owner token：等待锁时若发现 owner 正是自己，
+     *   说明同栈重入，立即失败；其他线程竞争则继续等待，不受协程数量影响，
+     *   不会误伤正常高并发。仅保留 5 秒安全网防止持锁线程异常退出导致永久等待；
+     * - Native 端无跨平台线程身份 API，正常并发永不误判，同栈重入由 5 秒安全网截断。
+     *
+     * 三种路径拿到锁后都在 finally 中无条件释放，异常路径也不会遗留锁。
      */
     private val writeGate = atomic(0)
+    private val writeOwner = atomic<Any?>(null)
 
     private inline fun <T> guardedWrite(action: () -> T): T {
-        while (!writeGate.compareAndSet(0, 1)) {
-            // 自旋等待：冲突窗口只有一次序列化；Wasm 单线程事件循环下不会进入此循环
+        if (!storeWriteSupportsParallelism) {
+            // 单线程平台：CAS 失败 == 同栈重入，直接失败，避免事件循环永久卡死
+            if (!writeGate.compareAndSet(0, 1)) failReentrantWrite()
+        } else {
+            val owner = currentWriteOwnerKey()
+            val started = Clock.System.now()
+            var spins = 0
+            while (!writeGate.compareAndSet(0, 1)) {
+                // owner 相同即同一执行流重入，精确判定；不同线程竞争继续等待，不设短超时
+                if (writeOwner.value === owner) failReentrantWrite()
+                spins++
+                if (spins % TIME_CHECK_INTERVAL == 0 && Clock.System.now() - started >= WRITE_WAIT_TIMEOUT) {
+                    failLockTimeout()
+                }
+            }
+            writeOwner.value = owner
         }
         try {
             return action()
         } finally {
+            // 先清 owner 再放 gate，避免后继等待者看到过期的持锁者
+            writeOwner.value = null
             writeGate.value = 0
         }
+    }
+
+    /** 同栈重入：记录明确中文错误并以异常终止，便于调用方定位回调内重入。 */
+    private fun failReentrantWrite(): Nothing {
+        val message = "LocalStore 临界区不可重入：回调内不得再次调用存储写入方法"
+        Log.e(message)
+        throw IllegalStateException(message)
+    }
+
+    /** 仅用于持锁线程异常退出等极端场景，文案与同栈重入明确区分。 */
+    private fun failLockTimeout(): Nothing {
+        val message = "LocalStore 写锁等待超过 5 秒：持锁线程可能异常退出，请检查存储写入耗时"
+        Log.e(message)
+        throw IllegalStateException(message)
     }
 
     init {

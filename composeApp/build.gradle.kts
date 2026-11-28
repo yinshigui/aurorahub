@@ -290,4 +290,33 @@ kover {
             )
         }
     }
+    reports {
+        variant("desktopCoverage") {
+            // PRD R12 口径：「核心层（仓储/规则/存储/源管理）」= core.data、core.source、
+            // core.source.rule、core.store 四个业务包；model 是纯值对象，UI / 装配层不计入。
+            // 过滤器同时作用于 XML 报告与 verify，保证 CI Summary 数字与门禁判定完全同口径。
+            filters {
+                includes {
+                    packages(
+                        "com.aurorahub.app.core.data",
+                        "com.aurorahub.app.core.source",
+                        "com.aurorahub.app.core.source.rule",
+                        "com.aurorahub.app.core.store",
+                    )
+                }
+                excludes {
+                    packages(
+                        "com.aurorahub.app.core.data.model",
+                        "com.aurorahub.app.core.source.model",
+                    )
+                }
+            }
+            verify {
+                // minBound 默认为 LINE / COVERED_PERCENTAGE：行覆盖率跌破 60% 即任务失败
+                rule("核心层四包行覆盖率") {
+                    minBound(60)
+                }
+            }
+        }
+    }
 }

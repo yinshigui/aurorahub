@@ -5,6 +5,7 @@ import com.aurorahub.app.core.store.LocalStore
 import com.aurorahub.app.core.store.SCHEMA_VERSION
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okio.Path.Companion.toPath
@@ -122,6 +123,66 @@ class LocalStoreTest {
         // 故障不影响后续写入：写成功会清空提示
         store.setProgress("fresh", 1)
         assertEquals(1, store.getProgress("fresh"))
+        assertNull(store.storageWarning.value)
+    }
+
+    @Test
+    fun `回调内重入写入快速失败且异常后锁已释放`() {
+        val fs = TestMemoryFileSystem()
+        val dir = newDir()
+        val store = LocalStore(fs, dir)
+
+        // 模拟 updateReaderSettings 的 lambda 内再次调用写方法：旧实现会在单线程平台永久自旋
+        val error = runCatching {
+            store.updateReaderSettings {
+                store.addHistory(history("reentrant"))
+                it
+            }
+        }.exceptionOrNull()
+
+        assertNotNull(error, "同栈重入必须快速失败，而不是静默死锁")
+        assertTrue(error is IllegalStateException, "应抛出 IllegalStateException，实际：${error::class.simpleName}")
+        assertTrue(
+            error.message?.contains("临界区不可重入") == true,
+            "错误信息必须明确说明不可重入：${error.message}",
+        )
+
+        // finally 已释放锁：后续写入仍正常，且不会把重入时的半成品状态落盘
+        store.addHistory(history("after"))
+        assertEquals(1, store.history.value.size)
+        assertEquals("after", store.history.value.first().id)
+        store.updateReaderSettings { it.copy(fontSizeSp = 20) }
+        assertEquals(20, store.readerSettings.value.fontSizeSp)
+        assertEquals(1, LocalStore(fs, dir).history.value.size, "落盘数据应与内存状态一致")
+        assertNull(store.storageWarning.value)
+    }
+
+    @Test
+    fun `多协程并发写不误判重入且无数据丢失`() = runTest {
+        val fs = TestMemoryFileSystem()
+        val dir = newDir()
+        val store = LocalStore(fs, dir)
+
+        // 真实多线程竞争：50 个协程同时写，覆盖旧实现「50ms 超时误判同栈重入」的回归
+        val workers = List(50) { index ->
+            async(Dispatchers.Default) {
+                repeat(2) { round ->
+                    store.addHistory(history("c$index-$round"))
+                    store.setProgress("key$index-$round", round)
+                    store.toggleFavorite(history("f$index-$round"))
+                }
+            }
+        }
+        workers.forEach { it.await() }
+
+        val expected = 100
+        assertEquals(expected, store.history.value.size, "并发写历史不应丢失")
+        assertEquals(expected, store.progress.value.size, "并发写进度不应丢失")
+        assertEquals(expected, store.favorites.value.size, "并发写收藏不应丢失")
+        val reloaded = LocalStore(fs, dir)
+        assertEquals(expected, reloaded.history.value.size, "落盘历史不应少于内存状态")
+        assertEquals(expected, reloaded.progress.value.size)
+        assertEquals(expected, reloaded.favorites.value.size)
         assertNull(store.storageWarning.value)
     }
 

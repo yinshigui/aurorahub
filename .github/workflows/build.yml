@@ -33,6 +33,12 @@ jobs:
       - name: 生成核心层覆盖率 XML 报告
         run: ./gradlew :composeApp:koverXmlReportDesktopCoverage
 
+      # M4/R12：真正的覆盖率门禁。Kover verify 作用于 desktopCoverage variant，
+      # 其过滤器只保留 core.data / core.source / core.source.rule / core.store 四个业务包；
+      # 不达标时本步骤失败，quality job 失败 → 其余四端 job 因 needs 被跳过。
+      - name: 校验核心层覆盖率门禁（≥60%）
+        run: ./gradlew :composeApp:koverVerifyDesktopCoverage
+
       - name: 展示测试清单与覆盖率摘要
         shell: bash
         run: |
@@ -49,7 +55,30 @@ jobs:
           done
           echo "- **合计 ${total} 个测试，${failed} 个失败**" >> "$GITHUB_STEP_SUMMARY"
           echo '### Kover 覆盖率' >> "$GITHUB_STEP_SUMMARY"
-          echo 'XML 报告见上传的 coverage-report artifact；核心层目标 ≥60%。' >> "$GITHUB_STEP_SUMMARY"
+          # 与 koverVerifyDesktopCoverage 同口径：只统计包级 LINE counter（core 四包，不含 model）。
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import xml.etree.ElementTree as ET
+
+          report = "composeApp/build/reports/kover/reportDesktopCoverage.xml"
+          try:
+              root = ET.parse(report).getroot()
+          except Exception as error:  # 报告缺失时不让 Summary 步骤本身失败，门禁步骤已先行失败
+              print(f"- 覆盖率报告解析失败：{error}")
+          else:
+              covered = missed = 0
+              for package in root.findall("package"):
+                  for counter in package.findall("counter"):
+                      if counter.get("type") == "LINE":
+                          covered += int(counter.get("covered", "0"))
+                          missed += int(counter.get("missed", "0"))
+              total = covered + missed
+              percent = covered * 100.0 / total if total else 0.0
+              print(
+                  f"- 核心层四包（data + source + source/rule + store，不含 model）行覆盖率 "
+                  f"**{percent:.2f}%**（{covered}/{total}），门禁 ≥60%"
+              )
+              print("- XML 报告见上传的 aurorahub-test-coverage artifact")
+          PY
 
       - name: Upload test results and coverage
         if: always()

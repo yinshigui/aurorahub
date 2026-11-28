@@ -115,9 +115,11 @@ val AuroraTypography = Typography(
 
 /** 全局形状：Material 组件（Button/Card/Chip）自动继承统一圆角 */
 val AuroraShapes = Shapes(
+    extraSmall = RoundedCornerShape(AuroraRadius.xs),
     small = RoundedCornerShape(AuroraRadius.sm),
     medium = RoundedCornerShape(AuroraRadius.md),
     large = RoundedCornerShape(AuroraRadius.lg),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 // ---------------------------------------------------------------------------

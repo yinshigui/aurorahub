@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.aurorahub.app.core.data.model.MediaHistoryItem
 import com.aurorahub.app.core.source.SourceManager
 import com.aurorahub.app.core.store.LocalStore
+import com.aurorahub.app.ui.components.AuroraTopBar
 import com.aurorahub.app.ui.components.CoverImage
 import com.aurorahub.app.ui.components.auroraClickable
 import com.aurorahub.app.ui.theme.AuroraRadius
@@ -43,14 +44,9 @@ import org.koin.compose.getKoin
 
 @Composable
 private fun SubScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(AuroraSpacing.lg)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("< 返回", Modifier.auroraClickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(AuroraSpacing.md))
-        content()
+    Column(Modifier.fillMaxSize()) {
+        AuroraTopBar(title = title, onBack = onBack)
+        Column(Modifier.padding(AuroraSpacing.lg)) { content() }
     }
 }
 

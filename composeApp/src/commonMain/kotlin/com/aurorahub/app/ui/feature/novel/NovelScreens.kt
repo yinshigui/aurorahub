@@ -21,12 +21,18 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -50,7 +56,10 @@ import com.aurorahub.app.core.data.model.BookInfo
 import com.aurorahub.app.core.data.model.ChapterInfo
 import com.aurorahub.app.core.data.model.NovelChapterContent
 import com.aurorahub.app.core.data.model.ReaderSettings
+import com.aurorahub.app.ui.components.AuroraTopBar
 import com.aurorahub.app.ui.components.ChipRow
+import com.aurorahub.app.ui.components.LocalAuroraSnackbar
+import kotlinx.coroutines.launch
 import com.aurorahub.app.ui.components.CoverImage
 import com.aurorahub.app.ui.components.ErrorBox
 import com.aurorahub.app.ui.components.LoadingBox
@@ -211,18 +220,24 @@ fun NovelDetailScreen(sourceId: String, bookId: String, onBack: () -> Unit, onNa
             val b = detail.book
             val toc = detail.toc
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("< 返回", Modifier.auroraClickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Text(b.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.weight(1f))
-                    // R08：收藏状态由 ViewModel 从 LocalStore StateFlow 映射
-                    Text(
-                        if (isFavorite) "★ 已收藏" else "☆ 收藏",
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.auroraClickable { vm.toggleFavorite() },
-                    )
-                }
+                AuroraTopBar(
+                    title = b.name,
+                    onBack = onBack,
+                    actions = {
+                        val snackbar = LocalAuroraSnackbar.current
+                        val scope = rememberCoroutineScope()
+                        IconButton(onClick = {
+                            vm.toggleFavorite()
+                            scope.launch { snackbar?.showSnackbar(if (isFavorite) "已取消收藏" else "已加入收藏") }
+                        }) {
+                            Icon(
+                                if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    },
+                )
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     item {
                         if (state.usingFallback || detail.tocFallback) {

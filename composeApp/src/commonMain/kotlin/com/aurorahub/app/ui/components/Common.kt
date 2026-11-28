@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,16 +23,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -152,11 +163,11 @@ fun ErrorBox(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm),
         ) {
-            Text(
-                if (demoData) "演示数据" else "!",
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
+            Icon(
+                if (demoData) Icons.Outlined.Info else Icons.Outlined.Warning,
+                contentDescription = if (demoData) "演示数据" else "错误",
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(18.dp),
             )
             Text(
                 message,
@@ -190,11 +201,11 @@ fun ErrorBox(
                 .background(MaterialTheme.colorScheme.errorContainer, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                "!",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+            Icon(
+                Icons.Outlined.Warning,
+                contentDescription = "错误",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(32.dp),
             )
         }
         Spacer(Modifier.height(AuroraSpacing.md))
@@ -312,4 +323,28 @@ fun ScreenHeader(
             )
         }
     }
+}
+
+/** 全局 Snackbar 队列：App 根部提供，任意屏幕经 LocalAuroraSnackbar 发起操作反馈 */
+val LocalAuroraSnackbar = staticCompositionLocalOf<SnackbarHostState?> { null }
+
+/** M3 顶栏：返回箭头 + 标题 + 动作区，详情/子页统一入口 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AuroraTopBar(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+) {
+    TopAppBar(
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        navigationIcon = {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                }
+            }
+        },
+        actions = { actions?.invoke(this) },
+    )
 }

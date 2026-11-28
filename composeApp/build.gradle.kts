@@ -43,6 +43,34 @@ kotlin {
         binaries.executable()
     }
 
+    // 加速 Web 首载：分发构建后向 index.html 注入预加载链接，
+    // 让 auroraHub.js 与全部 wasm 在文档解析期并行下载（否则需等 JS 执行后才串行发现）；
+    // skiko 的二次 wasm 请求也会命中 HTTP 缓存。
+    val optimizeWebIndex by tasks.registering {
+        doLast {
+            val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable").get().asFile
+            val index = File(distDir, "index.html")
+            if (!index.exists()) return@doLast
+            val base = distDir.toPath()
+            val wasmLinks = distDir.walkTopDown()
+                .filter { it.isFile && it.extension == "wasm" }
+                .map { base.relativize(it.toPath()).toString().replace('\\', '/') }
+                .map { "<link rel=\"preload\" href=\"$it\" as=\"fetch\" crossorigin fetchpriority=\"high\">" }
+                .toList()
+            val inject = "<!--web-preload-->" +
+                "<link rel=\"preload\" href=\"auroraHub.js\" as=\"script\" fetchpriority=\"high\">" +
+                wasmLinks.joinToString("") +
+                "<!--/web-preload-->"
+            var html = index.readText()
+            html = html.replace(Regex("<!--web-preload-->.*?<!--/web-preload-->", RegexOption.DOT_MATCHES_ALL), "")
+            html = html.replace("</title>", "</title>\n    $inject")
+            index.writeText(html)
+        }
+    }
+    tasks.matching { it.name == "wasmJsBrowserDistribution" }.configureEach {
+        finalizedBy(optimizeWebIndex)
+    }
+
     sourceSets {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
@@ -59,6 +87,7 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
             implementation(libs.navigation.compose)
+            implementation(libs.material.icons.core)
             implementation(libs.ktor.client.core)
             implementation(libs.coil.compose)
             implementation(libs.koin.core)

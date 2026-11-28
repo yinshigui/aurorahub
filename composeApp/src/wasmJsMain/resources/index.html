@@ -54,6 +54,76 @@
     <div>极光盒 AuroraHub 加载中…</div>
 </div>
 <script>
+    // 诊断陷阱：捕获未捕获错误/拒绝/console.error，供远程排查读取
+    window.__errs = [];
+    window.addEventListener('error', function (e) {
+        window.__errs.push('error: ' + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '') + (e.error && e.error.stack ? '\n' + e.error.stack : ''));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason;
+        window.__errs.push('rejection: ' + ((r && (r.stack || r.message)) || String(r)));
+    });
+    (function () {
+        var orig = console.error;
+        console.error = function () {
+            var parts = Array.prototype.map.call(arguments, function (a) {
+                return (a && (a.stack || a.message)) || String(a);
+            });
+            window.__errs.push('console.error: ' + parts.join(' | '));
+            orig.apply(console, arguments);
+        };
+    })();
+</script>
+<script>
+    // MIME 垫片：部署环境可能未以 application/wasm 返回 .wasm，
+    // compileStreaming/instantiateStreaming 会因 MIME 校验失败；
+    // 重定向到 ArrayBuffer 编译，屏蔽该限制（浏览器兼容性不变）。
+    (function () {
+        if (typeof WebAssembly === 'undefined') return;
+        function toBuffer(source) {
+            return Promise.resolve(source).then(function (res) {
+                if (res && typeof res.arrayBuffer === 'function') return res.arrayBuffer();
+                return res;
+            });
+        }
+        WebAssembly.compileStreaming = function (source) {
+            return toBuffer(source).then(function (b) { return WebAssembly.compile(b); });
+        };
+        WebAssembly.instantiateStreaming = function (source, imports) {
+            return toBuffer(source).then(function (b) { return WebAssembly.instantiate(b, imports); });
+        };
+    })();
+    // 加载遮罩：ComposeViewport 向 body 挂载容器后淡出移除（20s 兜底防卡死）
+    (function () {
+        var ok = false;
+        try { ok = !!document.createElement('canvas').getContext('webgl2'); } catch (e) { ok = false; }
+        if (!ok) {
+            // 无 WebGL2（如无 GPU 的远程/虚拟环境）：明确提示，避免黑屏
+            var el = document.getElementById('loading');
+            if (el) {
+                el.innerHTML = '<div style="max-width:340px;text-align:center;line-height:1.7">' +
+                    '<div style="font-size:16px;color:#e8eefc;margin-bottom:8px">当前浏览器不支持 WebGL2</div>' +
+                    '<div>极光盒需要 WebGL2 渲染界面，请更换至较新的<br>Chrome / Edge / Firefox / Safari 后重试</div></div>';
+            }
+            return;
+        }
+        var hide = function () {
+            var el = document.getElementById('loading');
+            if (!el) return;
+            el.style.transition = 'opacity .4s';
+            el.style.opacity = '0';
+            setTimeout(function () { el.remove(); }, 450);
+        };
+        var done = false;
+        var hideOnce = function () { if (!done) { done = true; hide(); } };
+        var observer = new MutationObserver(function (records) {
+            for (var i = 0; i < records.length; i++) {
+                if (records[i].addedNodes.length) { hideOnce(); observer.disconnect(); return; }
+            }
+        });
+        observer.observe(document.body, { childList: true });
+        setTimeout(hideOnce, 20000);
+    })();
     // M4/R10：Kotlin/Wasm 的 JS 互操作不支持 ByteArray 形参，
     // 由 Kotlin 侧传 Latin-1 字符串，这里还原字节并调用浏览器原生 TextDecoder。
     // 不支持的标签 / 解码失败返回 null，Kotlin 侧回退 UTF-8。

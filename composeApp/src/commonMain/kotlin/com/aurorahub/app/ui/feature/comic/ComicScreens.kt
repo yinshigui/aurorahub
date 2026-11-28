@@ -21,10 +21,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,6 +45,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.aurorahub.app.ui.components.AuroraTopBar
+import com.aurorahub.app.ui.components.LocalAuroraSnackbar
+import kotlinx.coroutines.launch
 import com.aurorahub.app.ui.components.CoverImage
 import com.aurorahub.app.ui.components.ErrorBox
 import com.aurorahub.app.ui.components.LoadingBox
@@ -158,17 +167,24 @@ fun ComicDetailScreen(sourceId: String, comicId: String, onBack: () -> Unit, onN
             val c = detail.comic
             val chapters = detail.chapters
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("< 返回", Modifier.auroraClickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        if (isFavorite) "★ 已收藏" else "☆ 收藏",
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.auroraClickable { vm.toggleFavorite() },
-                    )
-                }
+                AuroraTopBar(
+                    title = c.name,
+                    onBack = onBack,
+                    actions = {
+                        val snackbar = LocalAuroraSnackbar.current
+                        val scope = rememberCoroutineScope()
+                        IconButton(onClick = {
+                            vm.toggleFavorite()
+                            scope.launch { snackbar?.showSnackbar(if (isFavorite) "已取消收藏" else "已加入收藏") }
+                        }) {
+                            Icon(
+                                if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    },
+                )
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     item {
                         if (state.usingFallback || detail.chaptersFallback) {

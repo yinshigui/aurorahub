@@ -5,9 +5,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -54,6 +64,7 @@ import com.aurorahub.app.ui.navigation.NovelReaderArgs
 import com.aurorahub.app.ui.navigation.Routes
 import com.aurorahub.app.ui.navigation.VideoDetailArgs
 import com.aurorahub.app.ui.di.presentationModule
+import com.aurorahub.app.ui.components.LocalAuroraSnackbar
 import com.aurorahub.app.ui.theme.AuroraTheme
 import org.koin.compose.KoinApplication
 
@@ -71,7 +82,11 @@ fun App() {
     KoinApplication(application = {
         modules(appModule, presentationModule)
     }) {
-        CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+        val snackbarHostState = remember { SnackbarHostState() }
+        CompositionLocalProvider(
+            LocalViewModelStoreOwner provides owner,
+            LocalAuroraSnackbar provides snackbarHostState,
+        ) {
         AuroraTheme {
             val navController = rememberNavController()
             val backStackEntry by navController.currentBackStackEntryAsState()
@@ -87,6 +102,7 @@ fun App() {
             }
 
             Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     val inTopTabs = Routes.topTabs.any { it.route == currentRoute }
                     if (inTopTabs) {
@@ -103,12 +119,15 @@ fun App() {
                                         }
                                     },
                                     icon = {
-                                        val glyph = when (tab.route) {
-                                            Routes.HOME -> "首"
-                                            Routes.DISCOVER -> "索"
-                                            else -> "我"
+                                        val (filled, outlined) = when (tab.route) {
+                                            Routes.HOME -> Icons.Filled.Home to Icons.Outlined.Home
+                                            Routes.DISCOVER -> Icons.Filled.Search to Icons.Outlined.Search
+                                            else -> Icons.Filled.Person to Icons.Outlined.Person
                                         }
-                                        Text(glyph, fontWeight = FontWeight.Bold)
+                                        Icon(
+                                            if (selected) filled else outlined,
+                                            contentDescription = tab.label,
+                                        )
                                     },
                                     label = { Text(tab.label) },
                                 )

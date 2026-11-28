@@ -18,10 +18,15 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,6 +45,9 @@ import com.aurorahub.app.ui.components.CoverImage
 import com.aurorahub.app.ui.components.ErrorBox
 import com.aurorahub.app.ui.components.LoadingBox
 import com.aurorahub.app.ui.components.SectionTitle
+import com.aurorahub.app.ui.components.AuroraTopBar
+import com.aurorahub.app.ui.components.LocalAuroraSnackbar
+import kotlinx.coroutines.launch
 import com.aurorahub.app.ui.components.auroraClickable
 import com.aurorahub.app.ui.theme.AuroraRadius
 import com.aurorahub.app.ui.theme.AuroraSpacing
@@ -198,20 +206,27 @@ fun VideoDetailScreen(sourceId: String, videoId: String, onBack: () -> Unit, onN
                             )
                             Spacer(Modifier.height(AuroraSpacing.sm))
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("< 返回", Modifier.auroraClickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.weight(1f))
-                            // R08：收藏状态由 ViewModel 从 LocalStore StateFlow 映射
-                            Text(
-                                if (isFavorite) "★ 已收藏" else "☆ 收藏",
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.auroraClickable { vm.toggleFavorite() }.padding(horizontal = 8.dp),
-                            )
-                            IconButton(onClick = { playerState.toggle() }) {
-                                Text(if (playing) "暂停" else "播放", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        Text(v.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        AuroraTopBar(
+                            title = v.name,
+                            onBack = onBack,
+                            actions = {
+                                val snackbar = LocalAuroraSnackbar.current
+                                val scope = rememberCoroutineScope()
+                                IconButton(onClick = {
+                                    vm.toggleFavorite()
+                                    scope.launch { snackbar?.showSnackbar(if (isFavorite) "已取消收藏" else "已加入收藏") }
+                                }) {
+                                    Icon(
+                                        if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                IconButton(onClick = { playerState.toggle() }) {
+                                    Text(if (playing) "暂停" else "播放", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                }
+                            },
+                        )
                         Spacer(Modifier.height(4.dp))
                         Text("${v.views.ifBlank { "—" }} 播放 · ${v.duration}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(AuroraSpacing.sm))

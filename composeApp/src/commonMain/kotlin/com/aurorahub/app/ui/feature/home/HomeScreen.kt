@@ -18,6 +18,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -241,6 +245,16 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
                 }
                 Spacer(Modifier.height(AuroraSpacing.section))
             }
+        }
+
+        // M3 FAB：最近一次阅读/观看一键续播
+        if (history.isNotEmpty()) {
+            ExtendedFloatingActionButton(
+                onClick = { onNavigate(history.first().detailRoute) },
+                icon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                text = { Text("继续「${history.first().name}」") },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(AuroraSpacing.xl),
+            )
         }
     }
 }

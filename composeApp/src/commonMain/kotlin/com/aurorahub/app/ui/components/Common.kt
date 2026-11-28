@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -328,7 +329,7 @@ fun ScreenHeader(
 /** 全局 Snackbar 队列：App 根部提供，任意屏幕经 LocalAuroraSnackbar 发起操作反馈 */
 val LocalAuroraSnackbar = staticCompositionLocalOf<SnackbarHostState?> { null }
 
-/** M3 顶栏：返回箭头 + 标题 + 动作区，详情/子页统一入口 */
+/** M3 顶栏：返回箭头 + 标题 + 动作区，详情/子页统一入口。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuroraTopBar(
@@ -346,5 +347,7 @@ fun AuroraTopBar(
             }
         },
         actions = { actions?.invoke(this) },
+        // 外层 Scaffold 已消费 WindowInsets.systemBars，这里不再叠加
+        windowInsets = WindowInsets(0),
     )
 }

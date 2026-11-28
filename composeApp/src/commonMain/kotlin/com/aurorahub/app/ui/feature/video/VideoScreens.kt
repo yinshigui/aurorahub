@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.rememberCoroutineScope
@@ -185,82 +187,92 @@ fun VideoDetailScreen(sourceId: String, videoId: String, onBack: () -> Unit, onN
             val position by playerState.positionMs.collectAsState()
             val duration by playerState.durationMs.collectAsState()
 
-            LazyColumn(Modifier.fillMaxSize()) {
-                item {
-                    PlayerSurface(
-                        url = v.playUrl.ifBlank { videoId },
-                        isLive = false,
-                        poster = v.cover,
-                        state = playerState,
-                        modifier = Modifier.fillMaxWidth().height(260.dp),
+            Scaffold(
+                topBar = {
+                    AuroraTopBar(
+                        title = v.name,
+                        onBack = onBack,
+                        actions = {
+                            val snackbar = LocalAuroraSnackbar.current
+                            val scope = rememberCoroutineScope()
+                            IconButton(onClick = {
+                                vm.toggleFavorite()
+                                scope.launch { snackbar?.showSnackbar(if (isFavorite) "已取消收藏" else "已加入收藏") }
+                            }) {
+                                Icon(
+                                    if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                    contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            IconButton(onClick = { playerState.toggle() }) {
+                                Text(if (playing) "暂停" else "播放", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                        },
                     )
-                }
-                item {
-                    Column(Modifier.padding(AuroraSpacing.lg)) {
-                        if (state.usingFallback || detail.relatedFallback) {
-                            ErrorBox(
-                                message = state.message.ifBlank { detail.relatedMessage },
-                                onRetry = { vm.reload(sourceId, videoId) },
-                                demoData = true,
-                                compact = true,
-                            )
-                            Spacer(Modifier.height(AuroraSpacing.sm))
-                        }
-                        AuroraTopBar(
-                            title = v.name,
-                            onBack = onBack,
-                            actions = {
-                                val snackbar = LocalAuroraSnackbar.current
-                                val scope = rememberCoroutineScope()
-                                IconButton(onClick = {
-                                    vm.toggleFavorite()
-                                    scope.launch { snackbar?.showSnackbar(if (isFavorite) "已取消收藏" else "已加入收藏") }
-                                }) {
-                                    Icon(
-                                        if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                        contentDescription = if (isFavorite) "取消收藏" else "收藏",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                IconButton(onClick = { playerState.toggle() }) {
-                                    Text(if (playing) "暂停" else "播放", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                }
-                            },
+                },
+                contentWindowInsets = WindowInsets(0),
+            ) { innerPadding ->
+                LazyColumn(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    item {
+                        PlayerSurface(
+                            url = v.playUrl.ifBlank { videoId },
+                            isLive = false,
+                            poster = v.cover,
+                            state = playerState,
+                            modifier = Modifier.fillMaxWidth().height(260.dp),
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text("${v.views.ifBlank { "—" }} 播放 · ${v.duration}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(AuroraSpacing.sm))
-                        if (!playerState.simulated.value && duration > 0) {
-                            Slider(
-                                value = position.toFloat().coerceIn(0f, duration.toFloat()),
-                                onValueChange = { playerState.seekTo(it.toLong()) },
-                                valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
-                            )
-                            Text(
-                                "${formatTime(position)} / ${formatTime(duration)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.height(AuroraSpacing.sm))
-                        Text(v.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(AuroraSpacing.sm))
-                        SectionTitle("相关推荐")
                     }
-                }
-                items(related) { r ->
-                    Row(
-                        Modifier.fillMaxWidth().auroraClickable { onNavigate(Routes.videoDetail(r.sourceId, r.id)) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
-                    ) {
-                        CoverImage(r.cover, r.name, Modifier.height(70.dp).aspectRatio(16f / 9f))
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(r.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${r.views.ifBlank { "—" }} 播放 · ${r.duration}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    item {
+                        Column(Modifier.padding(AuroraSpacing.lg)) {
+                            if (state.usingFallback || detail.relatedFallback) {
+                                ErrorBox(
+                                    message = state.message.ifBlank { detail.relatedMessage },
+                                    onRetry = { vm.reload(sourceId, videoId) },
+                                    demoData = true,
+                                    compact = true,
+                                )
+                                Spacer(Modifier.height(AuroraSpacing.sm))
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text("${v.views.ifBlank { "—" }} 播放 · ${v.duration}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(AuroraSpacing.sm))
+                            if (!playerState.simulated.value && duration > 0) {
+                                Slider(
+                                    value = position.toFloat().coerceIn(0f, duration.toFloat()),
+                                    onValueChange = { playerState.seekTo(it.toLong()) },
+                                    valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
+                                )
+                                Text(
+                                    "${formatTime(position)} / ${formatTime(duration)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.height(AuroraSpacing.sm))
+                            Text(v.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(AuroraSpacing.sm))
+                            SectionTitle("相关推荐")
                         }
                     }
+                    items(related) { r ->
+                        Row(
+                            Modifier.fillMaxWidth().auroraClickable { onNavigate(Routes.videoDetail(r.sourceId, r.id)) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
+                        ) {
+                            CoverImage(r.cover, r.name, Modifier.height(70.dp).aspectRatio(16f / 9f))
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(r.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${r.views.ifBlank { "—" }} 播放 · ${r.duration}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(20.dp)) }
                 }
-                item { Spacer(Modifier.height(20.dp)) }
             }
         }
     }

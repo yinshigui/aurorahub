@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -166,26 +168,35 @@ fun ComicDetailScreen(sourceId: String, comicId: String, onBack: () -> Unit, onN
             val detail = state.data
             val c = detail.comic
             val chapters = detail.chapters
-            Column(Modifier.fillMaxSize()) {
-                AuroraTopBar(
-                    title = c.name,
-                    onBack = onBack,
-                    actions = {
-                        val snackbar = LocalAuroraSnackbar.current
-                        val scope = rememberCoroutineScope()
-                        IconButton(onClick = {
-                            vm.toggleFavorite()
-                            scope.launch { snackbar?.showSnackbar(if (isFavorite) "已取消收藏" else "已加入收藏") }
-                        }) {
-                            Icon(
-                                if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = if (isFavorite) "取消收藏" else "收藏",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    },
-                )
-                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            Scaffold(
+                topBar = {
+                    AuroraTopBar(
+                        title = c.name,
+                        onBack = onBack,
+                        actions = {
+                            val snackbar = LocalAuroraSnackbar.current
+                            val scope = rememberCoroutineScope()
+                            IconButton(onClick = {
+                                vm.toggleFavorite()
+                                scope.launch { snackbar?.showSnackbar(if (isFavorite) "已取消收藏" else "已加入收藏") }
+                            }) {
+                                Icon(
+                                    if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                    contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                    )
+                },
+                contentWindowInsets = WindowInsets(0),
+            ) { innerPadding ->
+                LazyColumn(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(horizontal = 16.dp),
+                ) {
                     item {
                         if (state.usingFallback || detail.chaptersFallback) {
                             ErrorBox(
@@ -246,25 +257,29 @@ fun ComicReaderScreen(sourceId: String, comicId: String, chapterIndex: Int, onBa
             val data = state.data
             val pages = data.pages
             val chapterTitle = data.chapters.getOrNull(data.chapterIndex)?.title.orEmpty()
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("<", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.auroraClickable(onClick = onBack).padding(horizontal = 8.dp))
-                    Text("${data.comic.name} · $chapterTitle", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        if (vertical) "切换翻页" else "切换滚动",
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.auroraClickable { vertical = !vertical }.padding(horizontal = 8.dp),
-                    )
-                }
-                if (state.usingFallback || data.pagesFallback) {
-                    ErrorBox(
-                        message = state.message.ifBlank { data.pagesMessage },
-                        onRetry = { vm.reload(sourceId, comicId, data.chapterIndex) },
-                        demoData = true,
-                        compact = true,
-                    )
-                }
-                Box(Modifier.weight(1f)) {
+            Scaffold(
+                topBar = {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("<", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.auroraClickable(onClick = onBack).padding(horizontal = 8.dp))
+                        Text("${data.comic.name} · $chapterTitle", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (vertical) "切换翻页" else "切换滚动",
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.auroraClickable { vertical = !vertical }.padding(horizontal = 8.dp),
+                        )
+                    }
+                },
+                contentWindowInsets = WindowInsets(0),
+            ) { innerPadding ->
+                Box(Modifier.fillMaxSize().padding(innerPadding)) {
+                    if (state.usingFallback || data.pagesFallback) {
+                        ErrorBox(
+                            message = state.message.ifBlank { data.pagesMessage },
+                            onRetry = { vm.reload(sourceId, comicId, data.chapterIndex) },
+                            demoData = true,
+                            compact = true,
+                        )
+                    }
                     if (pages.isEmpty()) {
                         LoadingBox("解析页面图源…")
                     } else if (vertical) {

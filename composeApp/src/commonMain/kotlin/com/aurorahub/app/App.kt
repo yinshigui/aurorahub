@@ -2,6 +2,7 @@ package com.aurorahub.app
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -103,6 +104,9 @@ fun App() {
 
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
+                // 外层 Scaffold 统一消费 WindowInsets.systemBars：
+                // Tab 主页面/子页列表：直接拿到正确 padding
+                // 全屏子页面：内层 Scaffold 需设 contentWindowInsets = WindowInsets(0) 避免叠加
                 bottomBar = {
                     val inTopTabs = Routes.topTabs.any { it.route == currentRoute }
                     if (inTopTabs) {

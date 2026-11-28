@@ -19,25 +19,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aurorahub.app.ui.components.ScreenHeader
+import com.aurorahub.app.ui.theme.AuroraPrimary
+import com.aurorahub.app.ui.theme.AuroraRadius
+import com.aurorahub.app.ui.theme.AuroraSecondary
+import com.aurorahub.app.ui.theme.AuroraSpacing
+import com.aurorahub.app.ui.theme.AuroraTertiary
+import com.aurorahub.app.ui.theme.AuroraWarning
 
 @Composable
 fun DiscoverScreen(onNavigate: (String) -> Unit) {
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("发现", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("四大内容频道，按源规则实时抓取", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
+    Column(Modifier.fillMaxSize().padding(AuroraSpacing.lg)) {
+        ScreenHeader(
+            title = "发现",
+            subtitle = "四大内容频道，按源规则实时抓取",
+            padding = PaddingValues(bottom = AuroraSpacing.sm),
+        )
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 16.dp),
+            // 窄屏单列、宽屏多列，避免固定两列在平板上过度拉伸
+            columns = GridCells.Adaptive(minSize = 170.dp),
+            verticalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
+            horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
+            contentPadding = PaddingValues(bottom = AuroraSpacing.lg),
         ) {
-            item { ChannelEntry("小说频道", "书源解析 · 追更阅读", Color(0xFF7C6BFF)) { onNavigate("novel/store") } }
-            item { ChannelEntry("漫画频道", "图源解析 · 画廊阅读", Color(0xFFFF7EB6)) { onNavigate("comic/store") } }
-            item { ChannelEntry("视频频道", "片源解析 · 在线播放", Color(0xFF22D3EE)) { onNavigate("video/list") } }
-            item { ChannelEntry("直播频道", "弹幕互动 · 礼物狂欢", Color(0xFFF59E0B)) { onNavigate("live/list") } }
+            item { ChannelEntry("小说频道", "书源解析 · 追更阅读", AuroraPrimary) { onNavigate("novel/store") } }
+            item { ChannelEntry("漫画频道", "图源解析 · 画廊阅读", AuroraTertiary) { onNavigate("comic/store") } }
+            item { ChannelEntry("视频频道", "片源解析 · 在线播放", AuroraSecondary) { onNavigate("video/list") } }
+            item { ChannelEntry("直播频道", "弹幕互动 · 礼物狂欢", AuroraWarning) { onNavigate("live/list") } }
         }
     }
 }
@@ -46,15 +55,19 @@ fun DiscoverScreen(onNavigate: (String) -> Unit) {
 private fun ChannelEntry(title: String, subtitle: String, color: Color, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        modifier = Modifier.height(110.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth().height(120.dp),
+        shape = RoundedCornerShape(AuroraRadius.lg),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxSize().padding(AuroraSpacing.lg), contentAlignment = Alignment.CenterStart) {
             Column {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = color)
-                androidx.compose.foundation.layout.Spacer(Modifier.height(4.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(title, style = MaterialTheme.typography.titleLarge, color = color)
+                androidx.compose.foundation.layout.Spacer(Modifier.height(AuroraSpacing.xs))
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

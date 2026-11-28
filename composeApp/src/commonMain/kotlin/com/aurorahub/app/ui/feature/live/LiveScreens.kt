@@ -52,6 +52,10 @@ import com.aurorahub.app.core.player.PlayerState
 import com.aurorahub.app.core.player.PlayerSurface
 import com.aurorahub.app.ui.components.CoverImage
 import com.aurorahub.app.ui.components.ErrorBox
+import com.aurorahub.app.ui.components.auroraClickable
+import com.aurorahub.app.ui.theme.AuroraLive
+import com.aurorahub.app.ui.theme.AuroraRadius
+import com.aurorahub.app.ui.theme.AuroraSpacing
 import com.aurorahub.app.ui.components.LoadingBox
 import com.aurorahub.app.ui.feature.common.UiState
 import com.aurorahub.app.ui.feature.common.dataOrNull
@@ -74,21 +78,21 @@ fun LiveListScreen(onNavigate: (String) -> Unit) {
 
     LaunchedEffect(Unit) { vm.ensureLoaded() }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(AuroraSpacing.lg)) {
         Text("星光直播", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("真实公共 HLS 测试流 · 弹幕互动", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AuroraSpacing.md))
         when (state) {
             is UiState.Loading -> LoadingBox()
             is UiState.Error, is UiState.Empty -> ErrorBox(message = state.errorMessage(), onRetry = { vm.reload() })
             is UiState.Success -> {
                 if (state.usingFallback) {
                     ErrorBox(message = state.message, onRetry = { vm.reload() }, demoData = true, compact = true)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(AuroraSpacing.sm))
                 }
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(220.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     itemsIndexed(rooms) { _, room -> LiveCard(room) { onNavigate(Routes.liveRoom(room.sourceId, room.id)) } }
@@ -100,11 +104,11 @@ fun LiveListScreen(onNavigate: (String) -> Unit) {
 
 @Composable
 private fun LiveCard(room: LiveRoomInfo, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
+    Column(Modifier.auroraClickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             CoverImage(room.cover, room.name, Modifier.fillMaxSize())
             Row(
-                Modifier.align(Alignment.TopStart).padding(6.dp).background(Color(0xFFE11D48), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                Modifier.align(Alignment.TopStart).padding(6.dp).background(AuroraLive, RoundedCornerShape(AuroraRadius.xs)).padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(6.dp).background(Color.White, CircleShape))
@@ -113,7 +117,7 @@ private fun LiveCard(room: LiveRoomInfo, onClick: () -> Unit) {
             }
             Text(
                 "${room.viewers.ifBlank { "—" }} 人观看",
-                Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(AuroraRadius.xs)).padding(horizontal = 6.dp, vertical = 2.dp),
                 color = Color.White, style = MaterialTheme.typography.labelSmall,
             )
         }
@@ -210,7 +214,7 @@ fun LiveRoomScreen(sourceId: String, roomId: String, onBack: () -> Unit) {
                 Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.35f)).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("<", color = Color.White, style = MaterialTheme.typography.titleLarge, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 6.dp))
+                Text("<", color = Color.White, style = MaterialTheme.typography.titleLarge, modifier = Modifier.auroraClickable(onClick = onBack).padding(horizontal = 6.dp))
                 Column {
                     Text(r.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${r.viewers.ifBlank { "—" }} 观看 · ${r.category.ifBlank { "综合" }}", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
@@ -220,8 +224,8 @@ fun LiveRoomScreen(sourceId: String, roomId: String, onBack: () -> Unit) {
                     if (followed) "已关注" else "关注",
                     color = Color.White,
                     modifier = Modifier
-                        .background(if (followed) Color.White.copy(alpha = 0.25f) else Color(0xFFE11D48), RoundedCornerShape(16.dp))
-                        .clickable { followed = !followed }
+                        .background(if (followed) Color.White.copy(alpha = 0.25f) else AuroraLive, RoundedCornerShape(AuroraRadius.pill))
+                        .auroraClickable { followed = !followed }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
@@ -235,13 +239,13 @@ fun LiveRoomScreen(sourceId: String, roomId: String, onBack: () -> Unit) {
                     Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
-            item { Spacer(Modifier.height(8.dp)) }
+            item { Spacer(Modifier.height(AuroraSpacing.sm)) }
         }
 
         // 礼物面板 + 输入
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             gifts.forEach { (name, _) ->
@@ -249,8 +253,8 @@ fun LiveRoomScreen(sourceId: String, roomId: String, onBack: () -> Unit) {
                     name,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
-                        .clickable {
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(AuroraRadius.pill))
+                        .auroraClickable {
                             chat += "我" to "送出了「$name」礼物"
                             scope.launch {
                                 repeat(3) {
@@ -265,7 +269,7 @@ fun LiveRoomScreen(sourceId: String, roomId: String, onBack: () -> Unit) {
         }
         Row(
             Modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OutlinedTextField(

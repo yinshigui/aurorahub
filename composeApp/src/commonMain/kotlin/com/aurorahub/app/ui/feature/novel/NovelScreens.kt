@@ -55,6 +55,9 @@ import com.aurorahub.app.ui.components.CoverImage
 import com.aurorahub.app.ui.components.ErrorBox
 import com.aurorahub.app.ui.components.LoadingBox
 import com.aurorahub.app.ui.components.SectionTitle
+import com.aurorahub.app.ui.components.auroraClickable
+import com.aurorahub.app.ui.theme.AuroraRadius
+import com.aurorahub.app.ui.theme.AuroraSpacing
 import com.aurorahub.app.ui.feature.common.UiState
 import com.aurorahub.app.ui.feature.common.dataOrNull
 import com.aurorahub.app.ui.feature.common.errorMessage
@@ -78,31 +81,31 @@ fun NovelStoreScreen(onNavigate: (String) -> Unit) {
 
     LaunchedEffect(Unit) { vm.ensureLoaded() }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(AuroraSpacing.lg)) {
         Text("小说书城", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AuroraSpacing.md))
         if (vm.sourceNames.size > 1) {
             ChipRow(items = vm.sourceNames, selectedIndex = sourceIndex, onSelect = { vm.selectSource(it) })
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(AuroraSpacing.sm))
         }
         if (groups.isNotEmpty()) {
             val chipColor = MaterialTheme.colorScheme.surfaceVariant
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
                 groups.forEachIndexed { i, g ->
                     Text(
                         g,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (i == groupIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .background(chipColor, RoundedCornerShape(20.dp))
-                            .clickable { vm.selectGroup(i) }
+                            .background(chipColor, RoundedCornerShape(AuroraRadius.pill))
+                            .auroraClickable { vm.selectGroup(i) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(AuroraSpacing.sm))
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { vm.setQuery(it) },
@@ -112,7 +115,7 @@ fun NovelStoreScreen(onNavigate: (String) -> Unit) {
             )
             Button(onClick = { vm.search() }) { Text("搜索") }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AuroraSpacing.md))
         when (state) {
             is UiState.Loading -> LoadingBox()
             is UiState.Error -> ErrorBox(message = state.errorMessage(), onRetry = { vm.reload() })
@@ -130,12 +133,12 @@ fun NovelStoreScreen(onNavigate: (String) -> Unit) {
                         demoData = true,
                         compact = true,
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(AuroraSpacing.sm))
                 }
                 if (books.isEmpty()) {
                     Text("暂无内容", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(AuroraSpacing.md)) {
                         itemsIndexed(books) { _, book ->
                             NovelCard(book) { onNavigate(Routes.novelDetail(book.sourceId, book.id)) }
                         }
@@ -166,8 +169,8 @@ fun NovelStoreScreen(onNavigate: (String) -> Unit) {
 @Composable
 private fun NovelCard(book: BookInfo, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(AuroraRadius.md)).auroraClickable(onClick = onClick).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
     ) {
         CoverImage(book.cover, book.name, Modifier.size(width = 80.dp, height = 108.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -209,7 +212,7 @@ fun NovelDetailScreen(sourceId: String, bookId: String, onBack: () -> Unit, onNa
             val toc = detail.toc
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("< 返回", Modifier.clickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
+                    Text("< 返回", Modifier.auroraClickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(12.dp))
                     Text(b.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.weight(1f))
@@ -217,7 +220,7 @@ fun NovelDetailScreen(sourceId: String, bookId: String, onBack: () -> Unit, onNa
                     Text(
                         if (isFavorite) "★ 已收藏" else "☆ 收藏",
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { vm.toggleFavorite() },
+                        modifier = Modifier.auroraClickable { vm.toggleFavorite() },
                     )
                 }
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -229,7 +232,7 @@ fun NovelDetailScreen(sourceId: String, bookId: String, onBack: () -> Unit, onNa
                                 demoData = true,
                                 compact = true,
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(AuroraSpacing.sm))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             CoverImage(b.cover, b.name, Modifier.size(width = 110.dp, height = 150.dp))
@@ -245,15 +248,15 @@ fun NovelDetailScreen(sourceId: String, bookId: String, onBack: () -> Unit, onNa
                                 }) { Text("开始阅读") }
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(AuroraSpacing.md))
                         Text(b.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(AuroraSpacing.sm))
                         SectionTitle("目录（${toc.size} 章）")
                     }
                     itemsIndexed(items = toc, key = { i, ch -> "$i|${ch.url}" }) { i, ch ->
                         Text(
                             "${i + 1}. ${ch.title}",
-                            Modifier.fillMaxWidth().clickable { onNavigate(Routes.novelReader(sourceId, b.id, ch.index)) }.padding(vertical = 10.dp),
+                            Modifier.fillMaxWidth().auroraClickable { onNavigate(Routes.novelReader(sourceId, b.id, ch.index)) }.padding(vertical = 10.dp),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -291,17 +294,17 @@ fun NovelReaderScreen(sourceId: String, bookId: String, chapterIndex: Int, onBac
 
     Column(Modifier.fillMaxSize().background(bg)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("<", style = MaterialTheme.typography.titleLarge, color = fg, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 8.dp))
+            Text("<", style = MaterialTheme.typography.titleLarge, color = fg, modifier = Modifier.auroraClickable(onClick = onBack).padding(horizontal = 8.dp))
             Text(
                 data?.content?.title ?: data?.toc?.getOrNull(data.chapterIndex)?.title ?: "加载中",
                 style = MaterialTheme.typography.bodyMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Text("目录", color = fg, modifier = Modifier.clickable {
+            Text("目录", color = fg, modifier = Modifier.auroraClickable {
                 if (data != null) showToc = !showToc
             })
             Spacer(Modifier.width(12.dp))
-            Text("设置", color = fg, modifier = Modifier.clickable {
+            Text("设置", color = fg, modifier = Modifier.auroraClickable {
                 showSettings = !showSettings
                 if (showSettings) showToc = false
             })
@@ -457,7 +460,7 @@ private fun ReaderTocPanel(
                             if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
                             RoundedCornerShape(6.dp),
                         )
-                        .clickable { onPick(i) }
+                        .auroraClickable { onPick(i) }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 )
             }
@@ -468,14 +471,14 @@ private fun ReaderTocPanel(
 /** 阅读设置面板 */
 @Composable
 private fun ReaderSettingsPanel(settings: ReaderSettings, fg: Color, bg: Color, onUpdate: (ReaderSettings) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(bg.copy(alpha = 0.97f)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().background(bg.copy(alpha = 0.97f)).padding(AuroraSpacing.lg), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md)) {
             Text("字号", color = fg)
             listOf(14, 18, 22, 26).forEach { size ->
                 Text(
                     "$size",
                     color = if (settings.fontSizeSp == size) MaterialTheme.colorScheme.primary else fg,
-                    modifier = Modifier.clickable { onUpdate(settings.copy(fontSizeSp = size)) }.padding(horizontal = 6.dp),
+                    modifier = Modifier.auroraClickable { onUpdate(settings.copy(fontSizeSp = size)) }.padding(horizontal = 6.dp),
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -484,16 +487,16 @@ private fun ReaderSettingsPanel(settings: ReaderSettings, fg: Color, bg: Color, 
                 Text(
                     "$lh",
                     color = if (settings.lineHeightSp == lh) MaterialTheme.colorScheme.primary else fg,
-                    modifier = Modifier.clickable { onUpdate(settings.copy(lineHeightSp = lh)) }.padding(horizontal = 6.dp),
+                    modifier = Modifier.auroraClickable { onUpdate(settings.copy(lineHeightSp = lh)) }.padding(horizontal = 6.dp),
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md), verticalAlignment = Alignment.CenterVertically) {
             Text("主题", color = fg)
             readerThemes.forEachIndexed { i, (background, _) ->
                 Box(
                     Modifier.size(28.dp).background(background, RoundedCornerShape(8.dp))
-                        .clickable { onUpdate(settings.copy(themeIndex = i)) },
+                        .auroraClickable { onUpdate(settings.copy(themeIndex = i)) },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (settings.themeIndex == i) Text("✓", color = fg, fontSize = 14.sp)
@@ -505,7 +508,7 @@ private fun ReaderSettingsPanel(settings: ReaderSettings, fg: Color, bg: Color, 
                 Text(
                     label,
                     color = if (settings.verticalMode == vertical) MaterialTheme.colorScheme.primary else fg,
-                    modifier = Modifier.clickable { onUpdate(settings.copy(verticalMode = vertical)) }.padding(horizontal = 6.dp),
+                    modifier = Modifier.auroraClickable { onUpdate(settings.copy(verticalMode = vertical)) }.padding(horizontal = 6.dp),
                 )
             }
         }

@@ -40,6 +40,9 @@ import com.aurorahub.app.ui.components.CoverImage
 import com.aurorahub.app.ui.components.ErrorBox
 import com.aurorahub.app.ui.components.LoadingBox
 import com.aurorahub.app.ui.components.SectionTitle
+import com.aurorahub.app.ui.components.auroraClickable
+import com.aurorahub.app.ui.theme.AuroraRadius
+import com.aurorahub.app.ui.theme.AuroraSpacing
 import com.aurorahub.app.ui.feature.common.UiState
 import com.aurorahub.app.ui.feature.common.dataOrNull
 import com.aurorahub.app.ui.feature.common.errorMessage
@@ -62,40 +65,40 @@ fun VideoListScreen(onNavigate: (String) -> Unit) {
 
     LaunchedEffect(Unit) { vm.ensureLoaded() }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(AuroraSpacing.lg)) {
         Text("视频影库", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AuroraSpacing.md))
         if (vm.sourceNames.size > 1) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
                 vm.sourceNames.forEachIndexed { i, name ->
                     Text(
                         name,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (i == sourceIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
-                            .clickable { vm.selectSource(i) }
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(AuroraRadius.pill))
+                            .auroraClickable { vm.selectSource(i) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(AuroraSpacing.sm))
         }
         // R08 bug2：分类 chip 点击后实际切换分类并刷新列表
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
             groups.forEachIndexed { i, g ->
                 Text(
                     g,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (i == groupIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
-                        .clickable { vm.selectGroup(i) }
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(AuroraRadius.pill))
+                        .auroraClickable { vm.selectGroup(i) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AuroraSpacing.md))
         when (state) {
             is UiState.Loading -> LoadingBox()
             is UiState.Error, is UiState.Empty -> ErrorBox(
@@ -110,14 +113,14 @@ fun VideoListScreen(onNavigate: (String) -> Unit) {
                         demoData = true,
                         compact = true,
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(AuroraSpacing.sm))
                 }
                 if (videos.isEmpty()) {
                     Text("暂无内容", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(220.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         itemsIndexed(videos) { _, v ->
@@ -132,12 +135,12 @@ fun VideoListScreen(onNavigate: (String) -> Unit) {
 
 @Composable
 private fun VideoCard(v: VideoInfo, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
+    Column(Modifier.auroraClickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             CoverImage(v.cover, v.name, Modifier.fillMaxSize())
             Text(
                 v.duration.ifBlank { "" },
-                Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(AuroraRadius.xs)).padding(horizontal = 6.dp, vertical = 2.dp),
                 color = Color.White, style = MaterialTheme.typography.labelSmall,
             )
         }
@@ -185,7 +188,7 @@ fun VideoDetailScreen(sourceId: String, videoId: String, onBack: () -> Unit, onN
                     )
                 }
                 item {
-                    Column(Modifier.padding(16.dp)) {
+                    Column(Modifier.padding(AuroraSpacing.lg)) {
                         if (state.usingFallback || detail.relatedFallback) {
                             ErrorBox(
                                 message = state.message.ifBlank { detail.relatedMessage },
@@ -193,16 +196,16 @@ fun VideoDetailScreen(sourceId: String, videoId: String, onBack: () -> Unit, onN
                                 demoData = true,
                                 compact = true,
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(AuroraSpacing.sm))
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("< 返回", Modifier.clickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
+                            Text("< 返回", Modifier.auroraClickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.weight(1f))
                             // R08：收藏状态由 ViewModel 从 LocalStore StateFlow 映射
                             Text(
                                 if (isFavorite) "★ 已收藏" else "☆ 收藏",
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.clickable { vm.toggleFavorite() }.padding(horizontal = 8.dp),
+                                modifier = Modifier.auroraClickable { vm.toggleFavorite() }.padding(horizontal = 8.dp),
                             )
                             IconButton(onClick = { playerState.toggle() }) {
                                 Text(if (playing) "暂停" else "播放", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -211,7 +214,7 @@ fun VideoDetailScreen(sourceId: String, videoId: String, onBack: () -> Unit, onN
                         Text(v.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(4.dp))
                         Text("${v.views.ifBlank { "—" }} 播放 · ${v.duration}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(AuroraSpacing.sm))
                         if (!playerState.simulated.value && duration > 0) {
                             Slider(
                                 value = position.toFloat().coerceIn(0f, duration.toFloat()),
@@ -224,16 +227,16 @@ fun VideoDetailScreen(sourceId: String, videoId: String, onBack: () -> Unit, onN
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(AuroraSpacing.sm))
                         Text(v.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(AuroraSpacing.sm))
                         SectionTitle("相关推荐")
                     }
                 }
                 items(related) { r ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onNavigate(Routes.videoDetail(r.sourceId, r.id)) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Modifier.fillMaxWidth().auroraClickable { onNavigate(Routes.videoDetail(r.sourceId, r.id)) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
                     ) {
                         CoverImage(r.cover, r.name, Modifier.height(70.dp).aspectRatio(16f / 9f))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

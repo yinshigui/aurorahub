@@ -1,8 +1,13 @@
 package com.aurorahub.app.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -21,21 +27,60 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.aurorahub.app.ui.theme.AuroraMotion
 import com.aurorahub.app.ui.theme.AuroraPrimary
+import com.aurorahub.app.ui.theme.AuroraRadius
+import com.aurorahub.app.ui.theme.AuroraSpacing
 
-/** 封面图：AsyncImage + 渐变占位 */
+/**
+ * 统一点击反馈：Material 涟漪 + 轻微按压缩放。
+ * 所有列表卡片、文字按钮、可点击行都应走这里，避免各页面反馈不一致。
+ */
+@Composable
+fun Modifier.auroraClickable(
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+): Modifier {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(pressed, enabled) {
+        scale.animateTo(
+            targetValue = if (pressed && enabled) AuroraMotion.PressScale else 1f,
+            animationSpec = tween(AuroraMotion.FeedbackDurationMs),
+        )
+    }
+    return this
+        .graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+        }
+        .clickable(
+            enabled = enabled,
+            interactionSource = interactionSource,
+            indication = ripple(),
+            onClick = onClick,
+        )
+}
+
+/** 封面图：AsyncImage + 主题渐变占位，统一圆角 */
 @Composable
 fun CoverImage(
     url: String,
@@ -43,7 +88,7 @@ fun CoverImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
 ) {
-    Box(modifier.clip(RoundedCornerShape(10.dp))) {
+    Box(modifier.clip(RoundedCornerShape(AuroraRadius.md))) {
         if (url.isNotBlank()) {
             AsyncImage(
                 model = url,
@@ -54,8 +99,13 @@ fun CoverImage(
         } else {
             Box(
                 Modifier.fillMaxSize().background(
-                    Brush.linearGradient(listOf(Color(0xFF2A3345), Color(0xFF1A2130)))
-                )
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                            MaterialTheme.colorScheme.surfaceContainerLowest,
+                        ),
+                    ),
+                ),
             )
         }
     }
@@ -64,13 +114,17 @@ fun CoverImage(
 @Composable
 fun LoadingBox(message: String = "加载中…") {
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().padding(AuroraSpacing.xxxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         CircularProgressIndicator(color = AuroraPrimary)
-        Spacer(Modifier.height(12.dp))
-        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(AuroraSpacing.md))
+        Text(
+            message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -90,12 +144,13 @@ fun ErrorBox(
 ) {
     if (compact) {
         Row(
-            Modifier.fillMaxWidth().background(
-                MaterialTheme.colorScheme.errorContainer,
-                RoundedCornerShape(10.dp),
-            ).padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(AuroraRadius.md))
+                .background(MaterialTheme.colorScheme.errorContainer)
+                .padding(horizontal = AuroraSpacing.md, vertical = AuroraSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm),
         ) {
             Text(
                 if (demoData) "演示数据" else "!",
@@ -115,7 +170,9 @@ fun ErrorBox(
                     "重试",
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.clickable(onClick = it).padding(horizontal = 4.dp),
+                    modifier = Modifier
+                        .auroraClickable(onClick = it)
+                        .padding(horizontal = AuroraSpacing.xs),
                 )
             }
         }
@@ -123,41 +180,69 @@ fun ErrorBox(
     }
 
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().padding(AuroraSpacing.xxxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            Modifier.size(56.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+            Modifier
+                .size(56.dp)
+                .background(MaterialTheme.colorScheme.errorContainer, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text("!", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "!",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AuroraSpacing.md))
         if (demoData) {
-            Text("演示数据", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
+            Text(
+                "演示数据",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(AuroraSpacing.sm))
         }
-        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(
+            message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
         onRetry?.let {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(AuroraSpacing.lg))
             Button(onClick = it) { Text("重试") }
         }
     }
 }
 
 @Composable
-fun SectionTitle(title: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(4.dp, 18.dp).background(AuroraPrimary, RoundedCornerShape(2.dp)))
-        Spacer(Modifier.size(8.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+fun SectionTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier.fillMaxWidth().padding(vertical = AuroraSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm),
+    ) {
+        Box(
+            Modifier
+                .size(width = AuroraSpacing.xxs, height = 20.dp)
+                .background(AuroraPrimary, RoundedCornerShape(AuroraRadius.xs)),
+        )
+        Text(title, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.weight(1f))
         trailing?.invoke()
     }
 }
 
-/** 源/分类选择 chip 行 */
+/** 源/分类选择 chip 行：窄屏可横向滚动，避免挤压 */
 @Composable
 fun ChipRow(
     items: List<String>,
@@ -165,7 +250,13 @@ fun ChipRow(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier.fillMaxWidth().animateContentSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .animateContentSize(),
+        horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm),
+    ) {
         items.forEachIndexed { i, label ->
             FilterChip(
                 selected = i == selectedIndex,
@@ -183,7 +274,7 @@ fun MetaRow(meta: List<String>, modifier: Modifier = Modifier) {
     if (items.isEmpty()) return
     Row(
         modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach {
@@ -198,12 +289,27 @@ fun MetaRow(meta: List<String>, modifier: Modifier = Modifier) {
     }
 }
 
+/** 页面标题：标题与副标题之间保留固定节奏 */
 @Composable
-fun ScreenHeader(title: String, subtitle: String? = null, padding: PaddingValues = PaddingValues(0.dp)) {
-    Column(Modifier.fillMaxWidth().padding(padding).padding(bottom = 4.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+fun ScreenHeader(
+    title: String,
+    subtitle: String? = null,
+    padding: PaddingValues = PaddingValues(0.dp),
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(padding)
+            .padding(bottom = AuroraSpacing.xs),
+    ) {
+        Text(title, style = MaterialTheme.typography.headlineSmall)
         if (subtitle != null) {
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(AuroraSpacing.xs))
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

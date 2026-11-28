@@ -36,17 +36,20 @@ import com.aurorahub.app.core.data.model.MediaHistoryItem
 import com.aurorahub.app.core.source.SourceManager
 import com.aurorahub.app.core.store.LocalStore
 import com.aurorahub.app.ui.components.CoverImage
+import com.aurorahub.app.ui.components.auroraClickable
+import com.aurorahub.app.ui.theme.AuroraRadius
+import com.aurorahub.app.ui.theme.AuroraSpacing
 import org.koin.compose.getKoin
 
 @Composable
 private fun SubScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(AuroraSpacing.lg)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("< 返回", Modifier.clickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
+            Text("< 返回", Modifier.auroraClickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(12.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AuroraSpacing.md))
         content()
     }
 }
@@ -68,11 +71,11 @@ fun BookshelfScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
             Text("书架空空如也，去小说/漫画页添加吧", color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SubScaffold
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(AuroraSpacing.md)) {
             items(shelf) { item ->
                 Row(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(AuroraRadius.md)).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CoverImage(item.cover, item.name, Modifier.height(84.dp).width(64.dp))
@@ -101,10 +104,10 @@ fun HistoryScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
     val history by store.history.collectAsState()
 
     SubScaffold("观看历史", onBack) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
             OutlinedButton(onClick = { store.clearHistory() }) { Text("清空历史") }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(AuroraSpacing.sm))
         if (history.isEmpty()) {
             Text("暂无足迹", color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SubScaffold
@@ -137,8 +140,8 @@ fun FavoritesScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
 @Composable
 private fun HistoryRow(item: MediaHistoryItem, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().auroraClickable(onClick = onClick).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverImage(item.cover, item.name, Modifier.height(64.dp).width(48.dp))
@@ -226,9 +229,9 @@ fun SourceManagerScreen(onBack: () -> Unit) {
     }
 
     SubScaffold("源管理", onBack) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(AuroraSpacing.md)) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
                     Button(onClick = { startEdit(null) }) { Text("新增源") }
                     OutlinedButton(onClick = { showImport = !showImport }) {
                         Text(if (showImport) "收起导入" else "文本导入")
@@ -237,7 +240,7 @@ fun SourceManagerScreen(onBack: () -> Unit) {
             }
             if (showImport) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
                         Text("粘贴 ContentSource JSON 规则", style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(
                             value = importText,
@@ -266,8 +269,8 @@ fun SourceManagerScreen(onBack: () -> Unit) {
             if (editing != null) {
                 item {
                     Column(
-                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(AuroraRadius.md)).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(AuroraSpacing.sm),
                     ) {
                         Text(
                             if (editing?.id?.startsWith("custom_") == true) "编辑自定义源" else "新增自定义源",
@@ -281,7 +284,7 @@ fun SourceManagerScreen(onBack: () -> Unit) {
                         OutlinedTextField(value = comicRule, onValueChange = { comicRule = it }, label = { Text("漫画列表规则") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = videoRule, onValueChange = { videoRule = it }, label = { Text("视频列表规则") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = liveRule, onValueChange = { liveRule = it }, label = { Text("直播列表规则") }, modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
                             Button(onClick = {
                                 val result = sources.validate(buildSource())
                                 validationText = result.summary
@@ -307,7 +310,7 @@ fun SourceManagerScreen(onBack: () -> Unit) {
             }
             items(list) { src ->
                 Column(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(14.dp),
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(AuroraRadius.md)).padding(14.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -332,7 +335,7 @@ fun SourceManagerScreen(onBack: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
                         OutlinedButton(onClick = {
                             val result = sources.validate(src)
                             validationText = result.summary
@@ -372,7 +375,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         color = if (settings.fontSizeSp == size) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
-                            .clickable { store.updateReaderSettings { it.copy(fontSizeSp = size) } }
+                            .auroraClickable { store.updateReaderSettings { it.copy(fontSizeSp = size) } }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
@@ -385,7 +388,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         color = if (settings.verticalMode == vertical) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
-                            .clickable { store.updateReaderSettings { it.copy(verticalMode = vertical) } }
+                            .auroraClickable { store.updateReaderSettings { it.copy(verticalMode = vertical) } }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
@@ -398,12 +401,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                         color = if (settings.themeIndex == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
-                            .clickable { store.updateReaderSettings { it.copy(themeIndex = i) } }
+                            .auroraClickable { store.updateReaderSettings { it.copy(themeIndex = i) } }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(AuroraSpacing.sm))
             Text("数据", fontWeight = FontWeight.Bold)
             OutlinedButton(onClick = { store.clearAllData() }) { Text("清空阅读历史") }
             Text(

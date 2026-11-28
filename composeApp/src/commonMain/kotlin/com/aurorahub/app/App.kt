@@ -1,6 +1,7 @@
 package com.aurorahub.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -116,15 +117,16 @@ fun App() {
                     }
                 },
             ) { padding ->
-                // 移动端适配：窄屏铺满、宽屏（桌面 Web/桌面端窗口）限宽居中，保持手机 App 视觉
-                Box(
+                // 响应式：窄屏铺满；宽屏（桌面/Web）适当放宽内容并居中，保持阅读舒适度
+                BoxWithConstraints(
                     Modifier.fillMaxSize().padding(padding),
                     contentAlignment = Alignment.TopCenter,
                 ) {
+                    val contentMaxWidth = if (maxWidth > 1200.dp) 1120.dp else 960.dp
                     NavHost(
                         navController = navController,
                         startDestination = Routes.HOME,
-                        modifier = Modifier.fillMaxSize().widthIn(max = 960.dp),
+                        modifier = Modifier.fillMaxSize().widthIn(max = contentMaxWidth),
                     ) {
                     // 三主 Tab
                     composable(Routes.HOME) { HomeScreen(onNavigate) }

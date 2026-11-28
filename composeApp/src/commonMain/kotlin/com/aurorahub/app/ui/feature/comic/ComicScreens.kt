@@ -43,6 +43,9 @@ import com.aurorahub.app.ui.components.CoverImage
 import com.aurorahub.app.ui.components.ErrorBox
 import com.aurorahub.app.ui.components.LoadingBox
 import com.aurorahub.app.ui.components.SectionTitle
+import com.aurorahub.app.ui.components.auroraClickable
+import com.aurorahub.app.ui.theme.AuroraRadius
+import com.aurorahub.app.ui.theme.AuroraSpacing
 import com.aurorahub.app.ui.feature.common.UiState
 import com.aurorahub.app.ui.feature.common.dataOrNull
 import com.aurorahub.app.ui.feature.common.errorMessage
@@ -65,26 +68,26 @@ fun ComicStoreScreen(onNavigate: (String) -> Unit) {
 
     LaunchedEffect(Unit) { vm.ensureLoaded() }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(AuroraSpacing.lg)) {
         Text("漫画画廊", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AuroraSpacing.md))
         if (vm.sourceNames.size > 1) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
                 vm.sourceNames.forEachIndexed { i, name ->
                     Text(
                         name,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (i == sourceIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
-                            .clickable { vm.selectSource(i) }
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(AuroraRadius.pill))
+                            .auroraClickable { vm.selectSource(i) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(AuroraSpacing.sm))
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { vm.setQuery(it) },
@@ -94,36 +97,36 @@ fun ComicStoreScreen(onNavigate: (String) -> Unit) {
             )
             Button(onClick = { vm.search() }) { Text("搜索") }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(AuroraSpacing.sm))
+        Row(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.sm)) {
             groups.forEachIndexed { i, g ->
                 Text(
                     g,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (i == groupIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
-                        .clickable { vm.selectGroup(i) }
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(AuroraRadius.pill))
+                        .auroraClickable { vm.selectGroup(i) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AuroraSpacing.md))
         when (state) {
             is UiState.Loading -> LoadingBox()
             is UiState.Error, is UiState.Empty -> ErrorBox(message = state.errorMessage(), onRetry = { vm.reload() })
             is UiState.Success -> {
                 if (state.usingFallback) {
                     ErrorBox(message = state.message, onRetry = { vm.reload() }, demoData = true, compact = true)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(AuroraSpacing.sm))
                 }
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(110.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     itemsIndexed(comics) { _, comic ->
-                        Column(Modifier.clickable { onNavigate(Routes.comicDetail(comic.sourceId, comic.id)) }) {
+                        Column(Modifier.auroraClickable { onNavigate(Routes.comicDetail(comic.sourceId, comic.id)) }) {
                             CoverImage(comic.cover, comic.name, Modifier.fillMaxWidth().height(150.dp))
                             Spacer(Modifier.height(6.dp))
                             Text(comic.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -156,14 +159,14 @@ fun ComicDetailScreen(sourceId: String, comicId: String, onBack: () -> Unit, onN
             val chapters = detail.chapters
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("< 返回", Modifier.clickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
+                    Text("< 返回", Modifier.auroraClickable(onClick = onBack), color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(12.dp))
                     Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.weight(1f))
                     Text(
                         if (isFavorite) "★ 已收藏" else "☆ 收藏",
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { vm.toggleFavorite() },
+                        modifier = Modifier.auroraClickable { vm.toggleFavorite() },
                     )
                 }
                 LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -175,7 +178,7 @@ fun ComicDetailScreen(sourceId: String, comicId: String, onBack: () -> Unit, onN
                                 demoData = true,
                                 compact = true,
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(AuroraSpacing.sm))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             CoverImage(c.cover, c.name, Modifier.size(width = 110.dp, height = 150.dp))
@@ -187,15 +190,15 @@ fun ComicDetailScreen(sourceId: String, comicId: String, onBack: () -> Unit, onN
                                 Button(onClick = { onNavigate(Routes.comicReader(sourceId, c.id, 0)) }) { Text("开始阅读") }
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(AuroraSpacing.md))
                         Text(c.intro.ifBlank { "暂无简介" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(AuroraSpacing.sm))
                         SectionTitle("章节")
                     }
                     items(chapters) { ch ->
                         Text(
                             "${ch.index + 1}. ${ch.title}",
-                            Modifier.fillMaxWidth().clickable { onNavigate(Routes.comicReader(sourceId, c.id, ch.index)) }.padding(vertical = 10.dp),
+                            Modifier.fillMaxWidth().auroraClickable { onNavigate(Routes.comicReader(sourceId, c.id, ch.index)) }.padding(vertical = 10.dp),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -229,12 +232,12 @@ fun ComicReaderScreen(sourceId: String, comicId: String, chapterIndex: Int, onBa
             val chapterTitle = data.chapters.getOrNull(data.chapterIndex)?.title.orEmpty()
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("<", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 8.dp))
+                    Text("<", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.auroraClickable(onClick = onBack).padding(horizontal = 8.dp))
                     Text("${data.comic.name} · $chapterTitle", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         if (vertical) "切换翻页" else "切换滚动",
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { vertical = !vertical }.padding(horizontal = 8.dp),
+                        modifier = Modifier.auroraClickable { vertical = !vertical }.padding(horizontal = 8.dp),
                     )
                 }
                 if (state.usingFallback || data.pagesFallback) {

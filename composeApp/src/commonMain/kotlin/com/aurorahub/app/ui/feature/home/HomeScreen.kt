@@ -1,18 +1,16 @@
 package com.aurorahub.app.ui.feature.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -33,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,7 +49,12 @@ import com.aurorahub.app.core.source.SourceManager
 import com.aurorahub.app.core.store.LocalStore
 import com.aurorahub.app.ui.components.CoverImage
 import com.aurorahub.app.ui.components.SectionTitle
+import com.aurorahub.app.ui.components.auroraClickable
 import com.aurorahub.app.ui.navigation.Routes
+import com.aurorahub.app.ui.theme.AuroraLive
+import com.aurorahub.app.ui.theme.AuroraRadius
+import com.aurorahub.app.ui.theme.AuroraSecondary
+import com.aurorahub.app.ui.theme.AuroraSpacing
 import kotlinx.coroutines.delay
 import org.koin.compose.getKoin
 
@@ -77,101 +81,176 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
         sources.firstLive()?.let { lives = liveRepo.explore(it.id, 0) }
     }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        item {
-            SectionTitle("继续观看")
-            val continueItems = history.take(8)
-            if (continueItems.isEmpty()) {
-                Text("暂无足迹，去发现页逛逛吧", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(items = continueItems, key = { h -> "${h.kind.name}|${h.sourceId}|${h.id}" }) { h ->
-                        Column(Modifier.width(120.dp).clickable { onNavigate(h.detailRoute) }) {
-                            CoverImage(h.cover, h.name, Modifier.fillMaxWidth().height(72.dp))
-                            Spacer(Modifier.height(4.dp))
-                            Text(h.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+    // 响应式：宽屏放大卡片与横幅，窄屏保持手机端密度
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = AuroraSpacing.screen)) {
+        val wide = maxWidth > 720.dp
+        val bookTileWidth = if (wide) 132.dp else 104.dp
+        val mediaTileWidth = if (wide) 220.dp else 160.dp
+        val bannerHeight = if (wide) 200.dp else 150.dp
+
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                SectionTitle("继续观看")
+                val continueItems = history.take(8)
+                if (continueItems.isEmpty()) {
+                    Text(
+                        "暂无足迹，去发现页逛逛吧",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.tileGap)) {
+                        items(items = continueItems, key = { h -> "${h.kind.name}|${h.sourceId}|${h.id}" }) { h ->
+                            Column(
+                                Modifier
+                                    .width(bookTileWidth)
+                                    .auroraClickable { onNavigate(h.detailRoute) }
+                                    .padding(bottom = AuroraSpacing.xs),
+                            ) {
+                                CoverImage(h.cover, h.name, Modifier.fillMaxWidth().height(84.dp))
+                                Spacer(Modifier.height(AuroraSpacing.xs))
+                                Text(
+                                    h.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                Text(
+                                    when (h.kind) {
+                                        MediaHistoryItem.Kind.NOVEL -> "小说"
+                                        MediaHistoryItem.Kind.COMIC -> "漫画"
+                                        MediaHistoryItem.Kind.VIDEO -> "视频"
+                                        MediaHistoryItem.Kind.LIVE -> "直播"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                SectionTitle("今日推荐")
+                BannerPager(bannersOf(novels.take(3), videos.take(2)), bannerHeight, onNavigate)
+            }
+            item {
+                SectionTitle("热门小说")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.tileGap)) {
+                    items(items = novels, key = { b -> "${b.sourceId}|${b.id}" }) { b ->
+                        Column(
+                            Modifier
+                                .width(bookTileWidth)
+                                .auroraClickable { onNavigate(Routes.novelDetail(b.sourceId, b.id)) }
+                                .padding(bottom = AuroraSpacing.xs),
+                        ) {
+                            CoverImage(b.cover, b.name, Modifier.fillMaxWidth().height(156.dp))
+                            Spacer(Modifier.height(AuroraSpacing.xs))
                             Text(
-                                when (h.kind) {
-                                    MediaHistoryItem.Kind.NOVEL -> "小说"
-                                    MediaHistoryItem.Kind.COMIC -> "漫画"
-                                    MediaHistoryItem.Kind.VIDEO -> "视频"
-                                    MediaHistoryItem.Kind.LIVE -> "直播"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                b.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
                 }
             }
-        }
-        item {
-            SectionTitle("今日推荐")
-            BannerPager(bannersOf(novels.take(3), videos.take(2)), onNavigate)
-        }
-        item {
-            SectionTitle("热门小说")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(items = novels, key = { b -> "${b.sourceId}|${b.id}" }) { b ->
-                    Column(Modifier.width(96.dp).clickable { onNavigate(Routes.novelDetail(b.sourceId, b.id)) }) {
-                        CoverImage(b.cover, b.name, Modifier.fillMaxWidth().height(128.dp))
-                        Spacer(Modifier.height(4.dp))
-                        Text(b.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-        item {
-            SectionTitle("漫画画廊")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(items = comics, key = { c -> "${c.sourceId}|${c.id}" }) { c ->
-                    Column(Modifier.width(96.dp).clickable { onNavigate(Routes.comicDetail(c.sourceId, c.id)) }) {
-                        CoverImage(c.cover, c.name, Modifier.fillMaxWidth().height(128.dp))
-                        Spacer(Modifier.height(4.dp))
-                        Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-        item {
-            SectionTitle("精选视频")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(items = videos, key = { v -> "${v.sourceId}|${v.id}" }) { v ->
-                    Column(Modifier.width(160.dp).clickable { onNavigate(Routes.videoDetail(v.sourceId, v.id)) }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                            CoverImage(v.cover, v.name, Modifier.fillMaxSize())
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(v.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-        item {
-            SectionTitle("直播热榜")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(items = lives, key = { l -> "${l.sourceId}|${l.id}" }) { l ->
-                    Column(Modifier.width(160.dp).clickable { onNavigate(Routes.liveRoom(l.sourceId, l.id)) }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                            CoverImage(l.cover, l.name, Modifier.fillMaxSize())
+            item {
+                SectionTitle("漫画画廊")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.tileGap)) {
+                    items(items = comics, key = { c -> "${c.sourceId}|${c.id}" }) { c ->
+                        Column(
+                            Modifier
+                                .width(bookTileWidth)
+                                .auroraClickable { onNavigate(Routes.comicDetail(c.sourceId, c.id)) }
+                                .padding(bottom = AuroraSpacing.xs),
+                        ) {
+                            CoverImage(c.cover, c.name, Modifier.fillMaxWidth().height(156.dp))
+                            Spacer(Modifier.height(AuroraSpacing.xs))
                             Text(
-                                "LIVE",
-                                Modifier.align(Alignment.TopStart).padding(6.dp).background(Color(0xFFE11D48), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                                color = Color.White, style = MaterialTheme.typography.labelSmall,
+                                c.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(l.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
+            item {
+                SectionTitle("精选视频")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.tileGap)) {
+                    items(items = videos, key = { v -> "${v.sourceId}|${v.id}" }) { v ->
+                        Column(
+                            Modifier
+                                .width(mediaTileWidth)
+                                .auroraClickable { onNavigate(Routes.videoDetail(v.sourceId, v.id)) }
+                                .padding(bottom = AuroraSpacing.xs),
+                        ) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                                CoverImage(v.cover, v.name, Modifier.fillMaxSize())
+                            }
+                            Spacer(Modifier.height(AuroraSpacing.xs))
+                            Text(
+                                v.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                SectionTitle("直播热榜")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(AuroraSpacing.tileGap)) {
+                    items(items = lives, key = { l -> "${l.sourceId}|${l.id}" }) { l ->
+                        Column(
+                            Modifier
+                                .width(mediaTileWidth)
+                                .auroraClickable { onNavigate(Routes.liveRoom(l.sourceId, l.id)) }
+                                .padding(bottom = AuroraSpacing.xs),
+                        ) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                                CoverImage(l.cover, l.name, Modifier.fillMaxSize())
+                                Text(
+                                    "LIVE",
+                                    Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(AuroraSpacing.sm)
+                                        .background(AuroraLive, RoundedCornerShape(AuroraRadius.xs))
+                                        .padding(horizontal = AuroraSpacing.xs, vertical = AuroraSpacing.xxs),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                            Spacer(Modifier.height(AuroraSpacing.xs))
+                            Text(
+                                l.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(AuroraSpacing.section))
+            }
         }
     }
 }
 
 @Composable
-private fun BannerPager(items: List<BannerItem>, onNavigate: (String) -> Unit) {
+private fun BannerPager(
+    items: List<BannerItem>,
+    height: androidx.compose.ui.unit.Dp,
+    onNavigate: (String) -> Unit,
+) {
     if (items.isEmpty()) return
     val pagerState = rememberPagerState(pageCount = { items.size })
     LaunchedEffect(items.size) {
@@ -180,24 +259,43 @@ private fun BannerPager(items: List<BannerItem>, onNavigate: (String) -> Unit) {
             pagerState.animateScrollToPage((pagerState.currentPage + 1) % items.size)
         }
     }
-    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().height(150.dp)) { i ->
+    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().height(height)) { i ->
         val item = items[i]
-        Box(Modifier.fillMaxSize().clickable { onNavigate(item.route) }) {
+        Box(Modifier.fillMaxSize().auroraClickable { onNavigate(item.route) }) {
             AsyncImage(
                 model = item.cover,
                 contentDescription = item.title,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
                 Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))
-                )
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))),
+                ),
             )
-            Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
-                Text(item.tag, style = MaterialTheme.typography.labelSmall, color = Color(0xFF22D3EE), fontWeight = FontWeight.Bold)
-                Text(item.title, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(item.sub, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.align(Alignment.BottomStart).padding(AuroraSpacing.lg)) {
+                Text(
+                    item.tag,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AuroraSecondary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(AuroraSpacing.xxs))
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    item.sub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
